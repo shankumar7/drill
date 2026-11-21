@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from backend.drill.march import PACE_RATES
 from desktop.settings import Settings, data_dir
 
 try:
@@ -48,6 +49,11 @@ class SettingsPage(QWidget):
         g.addRow("Instructor", self.instructor)
         g.addRow("Unit", self.unit)
         g.addRow("Default cadet height", self.height)
+        self.pace = QComboBox()
+        for label, rate in PACE_RATES.items():
+            self.pace.addItem(label, rate)
+        self.pace.setCurrentIndex(max(self.pace.findData(int(settings.paces_per_min)), 0))
+        g.addRow("Quick-march standard", self.pace)
         root.addWidget(general)
 
         model = QGroupBox("Pose model")
@@ -99,6 +105,7 @@ class SettingsPage(QWidget):
         s.instructor = self.instructor.text().strip()
         s.unit = self.unit.text().strip()
         s.default_height_cm = self.height.value()
+        s.paces_per_min = float(self.pace.currentData())
         s.pose_model = self.model.currentData()
         s.yolo_weights = self.weights.currentText().strip() or "yolo11m-pose.pt"
         s.device = self.device.currentData()

@@ -197,9 +197,21 @@ def evaluate_hold(
 
 
 def evaluate(
-    observations: list[Observation], expected: Position | None = None, height_cm: float = DEFAULT_HEIGHT_CM
+    observations: list[Observation],
+    expected: Position | None = None,
+    height_cm: float = DEFAULT_HEIGHT_CM,
+    paces_per_min: float = 120,
 ) -> list[PositionResult]:
-    """Score every hold. Without ``expected`` the recognised position is scored."""
+    """Score every hold (or, for marches, every marching stretch).
+
+    Without ``expected`` the recognised position is scored.
+    """
+    from backend.drill.rules import MOVEMENTS
+
+    if expected in MOVEMENTS:
+        from backend.drill.march import evaluate_march
+
+        return evaluate_march(observations, expected, height_cm, paces_per_min)
     out = []
     for hold in find_holds(observations):
         values = _medians(hold.observations, height_cm)
@@ -224,6 +236,8 @@ def main_result(results: list[PositionResult], expected: Position | None) -> Pos
     if not results:
         return None
     def looks_right(r: PositionResult) -> bool:
+        if r.position == expected and r.position.value.endswith("chaal"):
+            return True
         want = Position.VISHRAM if expected == Position.AARAM_SE else expected
         return r.detected == want
     matching = [r for r in results if expected is None or looks_right(r)]

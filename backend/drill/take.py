@@ -30,6 +30,8 @@ EXPECTED_POSITION = {
     "samne_salute": Position.SALUTE,
     "dayne_salute": Position.SALUTE,
     "bayne_salute": Position.SALUTE,
+    "tezz_chal": Position.TEJ_CHAAL,
+    "dheere_chal": Position.DHIRE_CHAAL,
 }
 
 

@@ -31,6 +31,11 @@ class Position(str, Enum):
     VISHRAM = "vishram"
     AARAM_SE = "aaram_se"
     SALUTE = "salute"
+    TEJ_CHAAL = "tej_chaal"
+    DHIRE_CHAAL = "dhire_chaal"
+
+
+MOVEMENTS = (Position.TEJ_CHAAL, Position.DHIRE_CHAAL)
 
 
 POSITION_TITLES = {
@@ -38,6 +43,8 @@ POSITION_TITLES = {
     Position.VISHRAM: "Vishram (Stand at ease)",
     Position.AARAM_SE: "Aaram Se (Stand easy)",
     Position.SALUTE: "Samne Salute (Salute to the front)",
+    Position.TEJ_CHAAL: "Tej Chaal (Quick march) – experimental",
+    Position.DHIRE_CHAAL: "Dhire Chaal (Slow march) – experimental",
 }
 
 

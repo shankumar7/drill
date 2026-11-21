@@ -72,7 +72,7 @@ class TakeWorker(QThread):
             self.progress.emit("Aligning camera views on audio…", 4)
             take = load_take(self.take_dir, estimator, PoseCache(data_dir() / "cache" / "pose"), progress=on_progress)
             self.progress.emit("Scoring held positions…", 95)
-            results = evaluate(take.observations, self.position, self.height_cm)
+            results = evaluate(take.observations, self.position, self.height_cm, self.settings.paces_per_min)
             self.finished_ok.emit(take, results, main_result(results, self.position))
         except Exception as exc:  # report every failure to the user
             traceback.print_exc()
@@ -132,7 +132,7 @@ class LiveWorker(QThread):
                     history.popleft()
                 if now - last_eval >= self.EVAL_EVERY_S and history:
                     last_eval = now
-                    results = evaluate(list(history), self.position, self.height_cm)
+                    results = evaluate(list(history), self.position, self.height_cm, self.settings.paces_per_min)
                     self.result.emit(main_result(results, self.position))
                 if not shown:
                     time.sleep(0.01)

@@ -34,6 +34,7 @@ class Settings:
     # Live cameras: view name -> device index ("0") or stream URL ("rtsp://...").
     cameras: dict[str, str] = field(default_factory=lambda: {"front": "0", "side": "", "back": "", "corner": ""})
     pass_mark: float = 80.0
+    paces_per_min: float = 120.0  # quick-march standard (précis LO 1.1.4 para 3)
 
     @classmethod
     def load(cls) -> "Settings":
