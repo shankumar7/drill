@@ -2,7 +2,30 @@
 
 Automatic evaluation of foot drill for a **squad of cadets**. One computer with four cameras tracks every cadet with a persistent identity and scores each cadet's drill against the drill précis (*Drill Précis, Terminal Behaviour: NH Course*).
 
-> **Status: under active rebuild.** The multi-camera group tracker is new and tested in simulation. The pose model, rule engine and operator app are being rebuilt in stages (see [Roadmap](#roadmap)). The older single-cadet code (`backend/api.py`, `web-ui/`, `main_gui.py`) still works but will be replaced.
+> **Status:** the desktop app works end to end on recorded footage: single-cadet evaluation of Savdhan, Vishram, Aaram Se and Salute, with history and PDF reports. Squad mode (floor calibration, persistent identities, per-cadet scores) is built and tested in simulation, and needs a recording of a real squad with the four corner cameras. Marching (pace rate) is experimental. The older code (`backend/api.py`, `web-ui/`, `main_gui.py`) is legacy and will be removed.
+
+## Quick start (Windows, the evaluation PC)
+
+1. Install Python 3.11 or newer from python.org (tick "Add to PATH").
+2. Right-click `setup_windows.ps1` → *Run with PowerShell*. It installs everything, including PyTorch with CUDA for the RTX 50-series GPU, and reports whether the GPU is in use.
+3. Start the app with `start_app.ps1`, or run `backend\venv\Scripts\python -m desktop`.
+
+The first evaluation downloads the pose model (internet needed once).
+
+## Using the app
+
+| Page | What it does |
+|---|---|
+| **Evaluate** | One cadet: open a recorded take (a folder with `front.mp4`, `side.mp4`, `back.mp4`, any subset) or use live cameras, choose the commanded position and the cadet, press *Evaluate*. You see the aligned camera views with the skeleton (failing body parts in red), the score, and every check with measured value, target, camera and précis paragraph. It warns when the cadet held a different position than commanded. *Save to cadet record* and *Export PDF*. |
+| **Squad** | All cadets at once with the calibrated cameras (live, or a recorded folder with one video per camera). Fall the squad in, press *Roll call*: cadets are named in roster order, front rank first from the right marker. The table shows every cadet's position, score and what needs work. |
+| **Cadets** | Roster: name, number, unit, height (height sets the measurement scale). Imports names and photos from the old app's `cadets.db` (not the PINs). |
+| **History** | Saved results per cadet, with every check. |
+| **Calibration** | Once after mounting the cameras: put four markers at the corners of a measured rectangle, then click them in each camera's image. |
+| **Settings** | Instructor, unit, quick-march standard (120 / 135 / 140 / 116 / 110), pose model, GPU/CPU, and camera devices (USB index or `rtsp://` URL). |
+
+Data (database, calibration, pose cache, settings) lives in `%APPDATA%\DrillEval` on Windows, never in the repository.
+
+What each check measures and where its target comes from: [docs/RULES.md](docs/RULES.md). The footage received so far: [docs/FOOTAGE_INVENTORY.md](docs/FOOTAGE_INVENTORY.md).
 
 ---
 
@@ -78,14 +101,21 @@ Each number is one simulated run (four runs per cell).
 
 | Stage | Work | Status |
 |---|---|---|
-| 0 | Footage inventory, a ground-truth set marked by an instructor | In progress: footage received (single-cadet front/side/back takes of each drill) |
-| 1 | Foundation: repo cleanup, tests, deterministic replay of recorded 4-camera footage | Started (cleanup, tests, bug fixes done) |
-| 2 | Pose model with heel/toe keypoints, GPU (TensorRT) and CPU (OpenVINO) builds, benchmark on the target machine | Planned |
-| 3 | Multi-camera calibration and group tracking | **Tracker done and tested in simulation**; calibration tool and real-footage validation next |
-| 4 | Rule engine rewritten from the précis: real units, each rule cites its paragraph, "cannot judge from this view" instead of guessing | Planned: Savdhan, Vishram, Aaram Se, stationary salute first |
-| 5 | Movements: turns, quick/slow march, marching salutes | Planned |
-| 6 | Desktop operator app (PySide6/Qt) replacing the Next.js browser UI, cadet records, PDF reports | Planned |
-| 7 | Validation against instructor marks: an accuracy report | Planned |
+| 0 | Footage inventory; ground truth marked by an instructor | Footage received and inventoried; instructor marks still needed |
+| 1 | Foundation: cleanup, tests, deterministic replay, audio alignment of views | **Done** |
+| 2 | Pose layer: YOLO11 and RTMPose with heels/toes, GPU/CPU, cached results | **Done**; benchmark on the RTX 50-series PC pending |
+| 3 | Floor calibration and multi-camera group tracking | **Done**, tested in simulation; needs a real squad recording with four corner cameras |
+| 4 | Rule engine from the précis (Savdhan, Vishram, Aaram Se, Salute) | **Done**; all instructor demonstrations pass |
+| 5 | Movements: quick/slow march | Experimental (pace rate verified on synthetic data; the shared clips cannot validate it). Turns: planned |
+| 6 | Desktop app (PySide6) replacing the Next.js UI | **Done**: Evaluate, Squad, Cadets, History, Calibration, Settings, PDF reports |
+| 7 | Validation against instructor marks | Planned: needs cadets with known faults, marked by the instructor |
+
+### What is still needed to finish
+
+1. **A squad recording**: 6–16 cadets, four phones or cameras at the corners (4.5 m high if possible, landscape, 1080p), all started together with one clap. Calibrate each camera with four markers first (Calibration page).
+2. **Cadets with faults**: so far only correct demonstrations exist. Cadets deliberately making known mistakes, marked by the instructor, show the system catches them and set the tolerances.
+3. **Steady marching from a fixed camera** (≥ 10 s) to validate pace rate.
+4. **Instructor confirmation** of the salute checks marked "standard practice".
 
 ### Known problems in the older code (being fixed stage by stage)
 
@@ -98,39 +128,36 @@ Each number is one simulated run (four runs per cell).
 
 ---
 
-## Setup
+## Setup (developers, any OS)
 
-Requires Python 3.11+ (3.13 tested). Node.js 22 only for the legacy web UI.
+Requires Python 3.11+ (3.13 tested). On Windows prefer `setup_windows.ps1` (above).
 
-**RTX 50-series GPU (Blackwell):** needs NVIDIA driver 570 or newer and a PyTorch build for CUDA 12.8 or newer. Older CUDA builds don't support these cards. On Windows, a plain `pip install torch` installs a CPU-only build, so install PyTorch from the CUDA index **first**, then the rest.
+**RTX 50-series GPU (Blackwell):** needs NVIDIA driver 570 or newer and a PyTorch build for CUDA 12.8 or newer. On Windows a plain `pip install torch` installs a CPU-only build, so install PyTorch from the CUDA index first:
 
 ```bash
 python -m venv backend/venv
 ```
 
-Linux/macOS:
+```bash
+backend/venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+```
 
 ```bash
 backend/venv/bin/pip install -r requirements.txt
 ```
 
-Windows (PowerShell):
+Run the app, the tests, or the command-line evaluation:
 
-```powershell
-backend\venv\Scripts\pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
-backend\venv\Scripts\pip install -r requirements.txt
+```bash
+backend/venv/bin/python -m desktop
 ```
-
-Check that the GPU is used (should print `True` and the card's name):
-
-```powershell
-backend\venv\Scripts\python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
-```
-
-Run the tests:
 
 ```bash
 backend/venv/bin/python -m pytest
+```
+
+```bash
+backend/venv/bin/python scripts/evaluate_take.py "data/footage/Drill Footages/Dataset" --all
 ```
 
 Compare camera layouts (simulation):
@@ -139,20 +166,23 @@ Compare camera layouts (simulation):
 backend/venv/bin/python scripts/compare_camera_layouts.py
 ```
 
-Legacy app (single cadet, browser UI): on Windows run `start.ps1`; elsewhere start `backend/api.py`, then run `npm run dev` in `web-ui/`.
-
 ## Repository layout
 
 ```
+desktop/           desktop app (PySide6): pages, workers, overlay, PDF report
 backend/
-  tracking/        multi-camera group tracker (new)
+  media/           timestamped video/camera sources, audio alignment of views
+  pose/            pose models (YOLO11, RTMPose with feet), named joints, cache
+  drill/           features, précis rules, hold detection, evaluation, marching
+  squad/           squad engine: tracking + per-cadet evaluation
+  tracking/        multi-camera floor tracker (persistent IDs)
   calibration/     floor homography per camera
-  evaluation/      drill rules and movement sequences
-  inference/       pose / segmentation models
-  api.py           legacy FastAPI server for the web UI
-tests/             pytest suite + drill-square simulator (tests/drill_sim.py)
-scripts/           analysis and check scripts; scripts/legacy = one-off code rewriters
-web-ui/            legacy Next.js UI (to be replaced by a desktop app)
+  store/           SQLite: cadets, sessions, results
+  api.py, ...      legacy FastAPI server and modules (to be removed)
+tests/             pytest suite + drill-square simulator
+scripts/           evaluate_take, inventory_footage, compare_camera_layouts; legacy/ one-off rewriters
+docs/              RULES.md, FOOTAGE_INVENTORY.md
+web-ui/            legacy Next.js UI (replaced by desktop/)
 ```
 
 ## Data
