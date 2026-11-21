@@ -1,3 +1,4 @@
+# Dependencies of the legacy web UI / FastAPI backend / customtkinter GUI (being replaced by the desktop app)
 torch>=2.1.0
 torchvision
 torchaudio
