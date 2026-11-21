@@ -16,7 +16,7 @@ Each synchronized time step needs one person detector pass per camera (4 images)
 
 | Hardware | Expected rate (all 4 cameras) | Good enough for |
 |---|---|---|
-| NVIDIA RTX 4060 / 5050-class GPU (8 GB), TensorRT FP16 | ~10–15 evaluations/s *(estimate)* | Standing positions, turns, salutes, quick/slow march (cadence and step length need ≥ 10/s) |
+| NVIDIA RTX 50-series GPU (target machine; e.g. RTX 5050/5060, 8 GB), TensorRT FP16 | ~10–15 evaluations/s *(estimate)* | Standing positions, turns, salutes, quick/slow march (cadence and step length need ≥ 10/s) |
 | CPU only (modern 8-core), OpenVINO/ONNX | ~1–3 evaluations/s *(estimate)* | Standing positions only (Savdhan, Vishram, Aaram Se, stationary salute) |
 
 These are planning estimates, not measurements. Stage 2 benchmarks the real models on the real machine. Drill doesn't need 30 fps: holding a position is judged over seconds, and a quick-march pace takes 0.5 s, so 10–15 evaluations per second is enough. Cameras can still record at 25–30 fps.
@@ -53,7 +53,7 @@ Each number is one simulated run (four runs per cell).
 
 **Why front + sides doesn't work for a squad:** from the front, the rear rank stands behind the front rank. From a flank, each rank is a line of people hiding each other, so a flank camera sees only the two end cadets. Most cadets end up visible to only one camera. Corner cameras look *diagonally* between ranks and files, so every cadet is seen at least twice.
 
-**Recommended setup:**
+**Agreed setup (four corner cameras):**
 - one camera about 5 m out from each corner of the squad area, on a 4.5 m pole or a building wall, aimed at the squad's centre;
 - 1080p or better at 25–30 fps;
 - wired (PoE/RTSP or USB 3), so the four streams can be time-aligned.
@@ -78,7 +78,7 @@ Each number is one simulated run (four runs per cell).
 
 | Stage | Work | Status |
 |---|---|---|
-| 0 | Footage inventory, a ground-truth set marked by an instructor | Waiting for footage |
+| 0 | Footage inventory, a ground-truth set marked by an instructor | In progress: footage received (single-cadet front/side/back takes of each drill) |
 | 1 | Foundation: repo cleanup, tests, deterministic replay of recorded 4-camera footage | Started (cleanup, tests, bug fixes done) |
 | 2 | Pose model with heel/toe keypoints, GPU (TensorRT) and CPU (OpenVINO) builds, benchmark on the target machine | Planned |
 | 3 | Multi-camera calibration and group tracking | **Tracker done and tested in simulation**; calibration tool and real-footage validation next |
@@ -102,6 +102,8 @@ Each number is one simulated run (four runs per cell).
 
 Requires Python 3.11+ (3.13 tested). Node.js 22 only for the legacy web UI.
 
+**RTX 50-series GPU (Blackwell):** needs NVIDIA driver 570 or newer and a PyTorch build for CUDA 12.8 or newer. Older CUDA builds don't support these cards. On Windows, a plain `pip install torch` installs a CPU-only build, so install PyTorch from the CUDA index **first**, then the rest.
+
 ```bash
 python -m venv backend/venv
 ```
@@ -115,7 +117,14 @@ backend/venv/bin/pip install -r requirements.txt
 Windows (PowerShell):
 
 ```powershell
+backend\venv\Scripts\pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
 backend\venv\Scripts\pip install -r requirements.txt
+```
+
+Check that the GPU is used (should print `True` and the card's name):
+
+```powershell
+backend\venv\Scripts\python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
 
 Run the tests:
