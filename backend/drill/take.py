@@ -54,20 +54,46 @@ def _iou(a: np.ndarray, b: np.ndarray) -> float:
     return inter / union if union > 0 else 0.0
 
 
+def _centre(box: np.ndarray) -> np.ndarray:
+    return np.array([(box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0])
+
+
+def _dedupe(poses: list[Pose]) -> list[Pose]:
+    """Drop duplicate detections of one person (a box mostly inside a better one)."""
+    kept: list[Pose] = []
+    for pose in sorted(poses, key=lambda p: -p.score):
+        b = pose.bbox
+        area = max((b[2] - b[0]) * (b[3] - b[1]), 1.0)
+        duplicate = False
+        for k in kept:
+            x1, y1 = max(b[0], k.bbox[0]), max(b[1], k.bbox[1])
+            x2, y2 = min(b[2], k.bbox[2]), min(b[3], k.bbox[3])
+            if max(0.0, x2 - x1) * max(0.0, y2 - y1) / area > 0.6:
+                duplicate = True
+                break
+        if not duplicate:
+            kept.append(pose)
+    return kept
+
+
 def main_subject(frames: dict[int, list[Pose]]) -> dict[int, Pose]:
     """Follow every person with IoU tracking and return the dominant one per frame."""
     tracks: list[dict[int, Pose]] = []
     last: list[np.ndarray] = []
     for index in sorted(frames):
         used = set()
-        for pose in sorted(frames[index], key=lambda p: -p.score):
-            best, best_iou = None, 0.3
+        for pose in _dedupe(frames[index]):
+            best, best_cost = None, 1.0
             for t, box in enumerate(last):
                 if t in used:
                     continue
-                iou = _iou(box, pose.bbox)
-                if iou > best_iou:
-                    best, best_iou = t, iou
+                # Same person if the boxes overlap, or the centres are close relative
+                # to body height (arms moving behind the back change the box a lot).
+                height = max(box[3] - box[1], 1.0)
+                centre_shift = np.linalg.norm(_centre(box) - _centre(pose.bbox)) / height
+                cost = min(1.0 - _iou(box, pose.bbox), centre_shift / 0.25)
+                if cost < best_cost:
+                    best, best_cost = t, cost
             if best is None:
                 tracks.append({index: pose})
                 last.append(pose.bbox)
@@ -78,8 +104,20 @@ def main_subject(frames: dict[int, list[Pose]]) -> dict[int, Pose]:
                 used.add(best)
     if not tracks:
         return {}
+    size = lambda tr: float(np.median([p.bbox[3] - p.bbox[1] for p in tr.values()]))  # noqa: E731
     # dominance = frames seen x median height (the cadet is near and always there)
-    return max(tracks, key=lambda tr: len(tr) * np.median([p.bbox[3] - p.bbox[1] for p in tr.values()]))
+    subject = dict(max(tracks, key=lambda tr: len(tr) * size(tr)))
+    main_size = size(subject)
+    # A hand-held camera that is moved makes the subject jump, splitting the track.
+    # Pieces that never appear at the same time as the subject and are a similar
+    # size are the same person; a bystander appears alongside the subject.
+    for tr in sorted(tracks, key=len, reverse=True):
+        if tr is subject or size(tr) < 0.6 * main_size:
+            continue
+        if len(tr.keys() & subject.keys()) <= 3:
+            for index, pose in tr.items():
+                subject.setdefault(index, pose)
+    return subject
 
 
 def load_take(path: str | Path, estimator: PoseEstimator, cache: PoseCache | None = None, progress=None) -> Take:
