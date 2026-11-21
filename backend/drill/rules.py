@@ -1,0 +1,165 @@
+"""Drill positions and their rules, taken from the drill précis.
+
+Each rule measures one feature from the views that can see it, compares the
+median over a held position with a target range, and scores it:
+
+* inside the target range        -> 100, "pass"
+* within ``tolerance`` beyond it -> falls linearly to 0, "marginal" above 50
+* further out                    -> 0, "fail"
+* no suitable view / keypoints   -> "not_evaluable" (never a guess)
+
+``ref`` cites the précis ("LO 1.1.1 para 17" = Drill Ki Jankari, Savdhan,
+paragraph 17). Rules marked "standard practice" are not spelled out in the
+précis we have and must be confirmed by the instructor.
+
+Targets were set from the précis, then checked against the instructor's
+demonstration footage (see docs/RULES.md for the measured values).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+
+from backend.drill.features import Facing
+
+INF = float("inf")
+
+
+class Position(str, Enum):
+    SAVDHAN = "savdhan"
+    VISHRAM = "vishram"
+    AARAM_SE = "aaram_se"
+    SALUTE = "salute"
+
+
+POSITION_TITLES = {
+    Position.SAVDHAN: "Savdhan (Attention)",
+    Position.VISHRAM: "Vishram (Stand at ease)",
+    Position.AARAM_SE: "Aaram Se (Stand easy)",
+    Position.SALUTE: "Samne Salute (Salute to the front)",
+}
+
+
+@dataclass(frozen=True)
+class Rule:
+    id: str
+    title: str
+    instruction: str  # the précis wording
+    ref: str
+    feature: str  # key in features.compute(); "" = cannot be measured by camera
+    low: float = -INF
+    high: float = INF
+    tolerance: float = 1.0
+    unit: str = ""
+    views: tuple[Facing, ...] = (Facing.FRONT, Facing.BACK, Facing.PROFILE)  # in order of preference
+
+    @property
+    def measurable(self) -> bool:
+        return bool(self.feature)
+
+    def score(self, value: float) -> float:
+        if self.low <= value <= self.high:
+            return 100.0
+        excess = (self.low - value) if value < self.low else (value - self.high)
+        return max(0.0, 100.0 * (1.0 - excess / self.tolerance))
+
+    def target_text(self) -> str:
+        if self.low == -INF:
+            return f"≤ {self.high:g} {self.unit}".strip()
+        if self.high == INF:
+            return f"≥ {self.low:g} {self.unit}".strip()
+        return f"{self.low:g}–{self.high:g} {self.unit}".strip()
+
+
+FB = (Facing.FRONT, Facing.BACK)
+F = (Facing.FRONT,)
+P = (Facing.PROFILE,)
+
+# --- shared rule blocks ------------------------------------------------------------
+
+HEELS_TOGETHER = Rule(
+    "heels_together", "Heels together", "donon erhian mili hui", "LO 1.1.1 para 17",
+    "ankle_gap_cm", high=18, tolerance=10, unit="cm", views=FB,
+)  # fmt: skip
+FEET_30 = Rule(
+    "feet_30_degrees", "Feet at 30°", "panjon ka angle 30 degree", "LO 1.1.1 para 17",
+    "feet_angle_deg", low=20, high=40, tolerance=15, unit="°", views=F,
+)  # fmt: skip
+KNEES_BRACED = (
+    Rule("left_knee_braced", "Left knee braced", "donon ghutne kase hue", "LO 1.1.1 para 17",
+         "left_knee_angle", low=170, tolerance=12, unit="°", views=P),
+    Rule("right_knee_braced", "Right knee braced", "donon ghutne kase hue", "LO 1.1.1 para 17",
+         "right_knee_angle", low=170, tolerance=12, unit="°", views=P),
+)  # fmt: skip
+UPRIGHT = (
+    Rule("body_upright", "Body upright, chest out", "pet andar, chhati uthi hui", "LO 1.1.1 para 17",
+         "trunk_lean_deg", high=7, tolerance=8, unit="°", views=P),
+    Rule("no_side_lean", "No lean to either side", "baki position savdhan", "LO 1.1.1 para 17",
+         "trunk_side_lean_deg", high=4, tolerance=6, unit="°", views=FB),
+    Rule("neck_to_collar", "Neck back to the collar, chin up", "gardan collar ke sath mili hui, chin upar",
+         "LO 1.1.1 para 17", "head_forward_cm", high=6, tolerance=6, unit="cm", views=P),
+)  # fmt: skip
+SHOULDERS_LEVEL = Rule(
+    "shoulders_level", "Shoulders level and back", "kandhe pichhe khinche hue", "LO 1.1.1 para 17",
+    "shoulder_tilt_deg", high=4, tolerance=6, unit="°", views=FB,
+)  # fmt: skip
+
+
+def _arm_at_side(side: str) -> tuple[Rule, ...]:
+    name = side.capitalize()
+    return (
+        Rule(f"{side}_arm_at_seam", f"{name} arm along the trouser seam", "baju pant ki silai ke sath mile hue",
+             "LO 1.1.1 para 17", f"{side}_wrist_to_hip_lateral_cm", high=16, tolerance=10, unit="cm", views=FB),
+        Rule(f"{side}_arm_hanging", f"{name} arm hanging straight down", "baju pant ki silai ke sath mile hue",
+             "LO 1.1.1 para 17", f"{side}_upper_arm_elevation_deg", high=20, tolerance=15, unit="°", views=FB),
+    )  # fmt: skip
+
+
+NOT_MEASURABLE = (
+    Rule("fists_closed", "Fists naturally closed", "mutthi kudrati taur par bandh", "LO 1.1.1 para 17", ""),
+    Rule("eyes_front", "Eyes to the front", "nigah samne", "LO 1.1.1 para 17", ""),
+)  # fmt: skip
+
+VISHRAM_FEET = (
+    Rule("heel_gap_12in", "Heels 12 inches apart", "erhi to erhi 12 inch", "LO 1.1.1 para 21",
+         "ankle_gap_cm", low=24, high=38, tolerance=10, unit="cm", views=FB),
+    Rule("toe_gap_18in", "Toes 18 inches apart", "panja to panja 18 inch", "LO 1.1.1 para 21",
+         "toe_gap_cm", low=38, high=54, tolerance=12, unit="cm", views=F),
+)  # fmt: skip
+HANDS_BEHIND = Rule(
+    "hands_behind_back", "Both hands behind the back", "donon hath pichhe, bayen hath niche dahina upar",
+    "LO 1.1.1 para 22", "wrists_behind_hip_cm", low=7, tolerance=6, unit="cm", views=P,
+)  # fmt: skip
+HANDS_CLASPED = Rule(
+    "hands_clasped_behind", "Hands clasped at the small of the back", "bayen hath niche se dahina hath upar se pakren",
+    "LO 1.1.1 para 21-22", "hands_clasped_behind_cm", high=22, tolerance=12, unit="cm", views=(Facing.BACK,),
+)  # fmt: skip
+
+# --- positions -----------------------------------------------------------------------
+
+RULES: dict[Position, tuple[Rule, ...]] = {
+    Position.SAVDHAN: (
+        HEELS_TOGETHER, FEET_30, *KNEES_BRACED, *_arm_at_side("left"), *_arm_at_side("right"),
+        *UPRIGHT, SHOULDERS_LEVEL, *NOT_MEASURABLE,
+    ),
+    Position.VISHRAM: (
+        *VISHRAM_FEET, *KNEES_BRACED, HANDS_BEHIND, HANDS_CLASPED, *UPRIGHT, SHOULDERS_LEVEL,
+    ),
+    # Aaram Se: upper body may relax, feet must not move (LO 1.1.1 para 22).
+    Position.AARAM_SE: (
+        *VISHRAM_FEET, HANDS_BEHIND, HANDS_CLASPED,
+    ),
+    Position.SALUTE: (
+        Rule("salute_upper_arm_level", "Right upper arm level with the shoulder", "standard practice",
+             "standard practice (confirm with instructor)", "right_upper_arm_elevation_deg",
+             low=80, high=115, tolerance=20, unit="°", views=FB),
+        Rule("salute_hand_at_eyebrow", "Hand at the right eyebrow", "standard practice",
+             "standard practice (confirm with instructor)", "right_wrist_to_eye_cm",
+             high=30, tolerance=12, unit="cm", views=(Facing.FRONT, Facing.BACK, Facing.PROFILE)),
+        Rule("salute_forearm_angle", "Forearm angled up to the head", "standard practice",
+             "standard practice (confirm with instructor)", "right_elbow_angle",
+             low=35, high=80, tolerance=20, unit="°", views=FB),
+        *_arm_at_side("left"), HEELS_TOGETHER, *KNEES_BRACED, UPRIGHT[0], UPRIGHT[2],
+    ),
+}  # fmt: skip

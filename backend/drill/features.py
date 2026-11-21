@@ -1,0 +1,151 @@
+"""Geometric features of a pose, in degrees and centimetres.
+
+Each frame is first classified by which way the cadet faces *this camera*
+(front, back or profile), from the pose itself, not from the camera's label: a
+cadet who has turned is still measured with the right view.
+
+Pixel lengths are converted to centimetres using the cadet's stature
+(``height_cm``, from the roster). With floor-calibrated cameras the floor
+homography gives exact units; for single-camera clips this body-scale
+conversion is approximate (about ±10%), and is reported as such.
+"""
+
+from __future__ import annotations
+
+import math
+from enum import Enum
+
+import numpy as np
+
+from backend.pose.skeleton import Pose
+
+DEFAULT_HEIGHT_CM = 172.0
+
+
+class Facing(str, Enum):
+    FRONT = "front"  # cadet faces the camera
+    BACK = "back"  # cadet's back to the camera
+    PROFILE = "profile"  # side-on
+    UNKNOWN = "unknown"
+
+
+def facing(p: Pose) -> Facing:
+    if not p.has("left_shoulder", "right_shoulder", "left_hip", "right_hip"):
+        return Facing.UNKNOWN
+    shoulder_w = np.linalg.norm(p.xy("left_shoulder") - p.xy("right_shoulder"))
+    torso = np.linalg.norm(p.mid("left_shoulder", "right_shoulder") - p.mid("left_hip", "right_hip"))
+    if torso < 1:
+        return Facing.UNKNOWN
+    if shoulder_w / torso < 0.45:
+        return Facing.PROFILE
+    # Facing the camera: the person's left shoulder appears on the image's right.
+    # Face keypoints confirm it (on a back view eyes/nose are low-confidence).
+    left_on_right = p.xy("left_shoulder")[0] > p.xy("right_shoulder")[0]
+    face = np.mean([p.conf(n) for n in ("nose", "left_eye", "right_eye")])
+    if left_on_right and face > 0.5:
+        return Facing.FRONT
+    if not left_on_right and face < 0.5:
+        return Facing.BACK
+    return Facing.FRONT if face > 0.5 else Facing.BACK
+
+
+def _angle(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float:
+    """Angle ABC in degrees."""
+    v1, v2 = a - b, c - b
+    n = np.linalg.norm(v1) * np.linalg.norm(v2)
+    if n == 0:
+        return float("nan")
+    return math.degrees(math.acos(float(np.clip(np.dot(v1, v2) / n, -1.0, 1.0))))
+
+
+def _tilt(a: np.ndarray, b: np.ndarray) -> float:
+    """Angle of line a->b from horizontal, degrees in [0, 90]."""
+    d = b - a
+    return abs(math.degrees(math.atan2(abs(d[1]), abs(d[0]) + 1e-9)))
+
+
+def _from_vertical(lower: np.ndarray, upper: np.ndarray) -> float:
+    d = upper - lower
+    return abs(math.degrees(math.atan2(abs(d[0]), abs(d[1]) + 1e-9)))
+
+
+def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM) -> dict[str, float]:
+    """All features measurable from this pose. Missing joints -> feature absent."""
+    f: dict[str, float] = {}
+    view = facing(p)
+    cm = height_cm / p.height_px if p.height_px > 0 else float("nan")
+
+    for side in ("left", "right"):
+        s, e, w = f"{side}_shoulder", f"{side}_elbow", f"{side}_wrist"
+        h, k, a = f"{side}_hip", f"{side}_knee", f"{side}_ankle"
+        if p.has(s, e, w):
+            f[f"{side}_elbow_angle"] = _angle(p.xy(s), p.xy(e), p.xy(w))
+        if p.has(h, k, a) and view == Facing.PROFILE:
+            f[f"{side}_knee_angle"] = _angle(p.xy(h), p.xy(k), p.xy(a))
+        if p.has(s, e) and view in (Facing.FRONT, Facing.BACK):
+            # upper arm elevation: 0 = hanging down, 90 = horizontal
+            v = p.xy(e) - p.xy(s)
+            n = np.linalg.norm(v)
+            if n > 0:
+                f[f"{side}_upper_arm_elevation_deg"] = math.degrees(math.acos(float(np.clip(v[1] / n, -1.0, 1.0))))
+        if p.has(w, h):
+            if view in (Facing.FRONT, Facing.BACK):
+                f[f"{side}_wrist_to_hip_lateral_cm"] = abs(p.xy(w)[0] - p.xy(h)[0]) * cm
+            f[f"{side}_wrist_below_hip_cm"] = (p.xy(w)[1] - p.xy(h)[1]) * cm
+
+    if view in (Facing.FRONT, Facing.BACK):
+        if p.has("left_ankle", "right_ankle"):
+            f["ankle_gap_cm"] = abs(p.xy("left_ankle")[0] - p.xy("right_ankle")[0]) * cm
+        if p.has("left_heel", "right_heel"):
+            f["heel_gap_cm"] = abs(p.xy("left_heel")[0] - p.xy("right_heel")[0]) * cm
+        if p.has("left_big_toe", "right_big_toe"):
+            f["toe_gap_cm"] = abs(p.xy("left_big_toe")[0] - p.xy("right_big_toe")[0]) * cm
+        if p.has("left_knee", "right_knee"):
+            f["knee_gap_cm"] = abs(p.xy("left_knee")[0] - p.xy("right_knee")[0]) * cm
+        if p.has("left_shoulder", "right_shoulder"):
+            f["shoulder_tilt_deg"] = _tilt(p.xy("left_shoulder"), p.xy("right_shoulder"))
+        if p.has("left_shoulder", "right_shoulder", "left_hip", "right_hip"):
+            f["trunk_side_lean_deg"] = _from_vertical(p.mid("left_hip", "right_hip"), p.mid("left_shoulder", "right_shoulder"))
+        if p.has("left_wrist", "right_wrist"):
+            f["wrist_gap_cm"] = float(np.linalg.norm(p.xy("left_wrist") - p.xy("right_wrist"))) * cm
+            if view == Facing.BACK and p.has("left_hip", "right_hip"):
+                # Seen from behind, hands clasped at the small of the back: wrists
+                # together, on the spine, at belt height.
+                hips = p.mid("left_hip", "right_hip")
+                wrists = p.mid("left_wrist", "right_wrist")
+                spread = float(np.linalg.norm(p.xy("left_wrist") - p.xy("right_wrist")))
+                f["hands_clasped_behind_cm"] = (spread + abs(wrists[0] - hips[0])) * cm
+
+    if view == Facing.PROFILE:
+        side = "left" if p.conf("left_hip") >= p.conf("right_hip") else "right"
+        s, h, a = f"{side}_shoulder", f"{side}_hip", f"{side}_ankle"
+        if p.has(s, h):
+            f["trunk_lean_deg"] = _from_vertical(p.xy(h), p.xy(s))
+        if p.has(s, h, a):
+            f["body_line_deg"] = _from_vertical(p.xy(a), p.xy(s))
+        ear = f"{side}_ear"
+        if p.has(ear, s):
+            # head carried forward of the shoulder ("gardan collar ke sath mili hui")
+            f["head_forward_cm"] = abs(p.xy(ear)[0] - p.xy(s)[0]) * cm
+        if p.has("left_wrist", "right_wrist", h) and p.has(s):
+            # hands behind the back: wrists behind the hip line, opposite the face
+            facing_dir = np.sign(p.xy("nose")[0] - p.xy(s)[0]) if p.has("nose") else 0.0
+            if facing_dir:
+                behind = [(p.xy(h)[0] - p.xy(w)[0]) * facing_dir * cm for w in ("left_wrist", "right_wrist")]
+                f["wrists_behind_hip_cm"] = float(np.mean(behind))
+
+    if p.has("right_wrist", "right_eye"):
+        f["right_wrist_to_eye_cm"] = float(np.linalg.norm(p.xy("right_wrist") - p.xy("right_eye"))) * cm
+    if p.has("right_wrist", "right_shoulder"):
+        f["right_wrist_above_shoulder_cm"] = (p.xy("right_shoulder")[1] - p.xy("right_wrist")[1]) * cm
+
+    if p.has("left_heel", "left_big_toe", "right_heel", "right_big_toe") and view == Facing.FRONT:
+        lf = p.xy("left_big_toe") - p.xy("left_heel")
+        rf = p.xy("right_big_toe") - p.xy("right_heel")
+        n = np.linalg.norm(lf) * np.linalg.norm(rf)
+        if n > 0:
+            # In a front view feet pointing at the camera foreshorten: this is the
+            # angle in the image, a lower bound on the true angle between the feet.
+            f["feet_angle_deg"] = math.degrees(math.acos(float(np.clip(np.dot(lf, rf) / n, -1, 1))))
+
+    return {k: float(v) for k, v in f.items() if np.isfinite(v)}

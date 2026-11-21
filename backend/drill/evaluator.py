@@ -1,0 +1,230 @@
+"""Find held positions in a cadet's pose timeline and score them.
+
+Input is a time-ordered list of observations (one pose of one cadet from one
+camera at one moment). The evaluator
+
+1. finds *holds*: stretches where the cadet is still for at least
+   ``min_hold_s`` (positions are judged when held, not while moving into them);
+2. recognises which position is being held (Savdhan, Vishram, Salute);
+3. scores every rule of the expected position with the median of each feature
+   over the hold, from the views that can see it.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from backend.drill.features import DEFAULT_HEIGHT_CM, Facing, compute, facing
+from backend.drill.rules import POSITION_TITLES, RULES, Position, Rule
+from backend.pose.skeleton import Pose
+
+MIN_FRAMES_PER_RULE = 4
+
+
+@dataclass
+class Observation:
+    t: float  # seconds, session clock
+    view: str  # camera name
+    pose: Pose
+
+
+@dataclass
+class RuleResult:
+    rule: Rule
+    status: str  # pass | marginal | fail | not_evaluable | not_measurable
+    score: float | None
+    value: float | None
+    view: str | None  # camera the measurement came from
+    frames: int = 0
+
+    @property
+    def message(self) -> str:
+        if self.status == "not_measurable":
+            return "Not measurable by camera; instructor to check."
+        if self.status == "not_evaluable":
+            return "No camera had a clear view of this."
+        return f"Measured {self.value:.0f} {self.rule.unit} (target {self.rule.target_text()}) from the {self.view} camera."
+
+
+@dataclass
+class Hold:
+    start: float
+    end: float
+    observations: list[Observation] = field(default_factory=list)
+
+    @property
+    def duration(self) -> float:
+        return self.end - self.start
+
+
+@dataclass
+class PositionResult:
+    position: Position
+    hold: Hold
+    detected: Position | None  # what the cadet appeared to be doing
+    rules: list[RuleResult]
+
+    @property
+    def title(self) -> str:
+        return POSITION_TITLES[self.position]
+
+    @property
+    def score(self) -> float | None:
+        scores = [r.score for r in self.rules if r.score is not None]
+        return float(np.mean(scores)) if scores else None
+
+    @property
+    def passed(self) -> bool:
+        return self.score is not None and self.score >= 80 and not any(r.status == "fail" for r in self.rules)
+
+
+# --------------------------------------------------------------------------- holds
+
+
+def _motion(a: Pose, b: Pose) -> float:
+    """Median keypoint movement between two poses, as a fraction of body height."""
+    ok = (a.keypoints[:, 2] > 0.4) & (b.keypoints[:, 2] > 0.4)
+    if ok.sum() < 5 or a.height_px <= 0:
+        return float("inf")
+    return float(np.median(np.linalg.norm(a.keypoints[ok, :2] - b.keypoints[ok, :2], axis=1)) / a.height_px)
+
+
+def find_holds(
+    observations: list[Observation],
+    min_hold_s: float = 0.6,
+    still_per_s: float = 0.08,
+    span_s: float = 0.2,
+    bin_s: float = 0.1,
+) -> list[Hold]:
+    """Stretches where the cadet is still.
+
+    Movement is measured between poses ``span_s`` apart (comparing consecutive
+    frames would mistake pose-model jitter for movement), as body-height
+    fractions per second; breathing and sway are ~0.01-0.04. Time is split into
+    ``bin_s`` bins; a bin is still when the median movement over all cameras
+    seeing the cadet is below ``still_per_s``. One noisy camera cannot break a
+    hold that the others see clearly.
+    """
+    by_view: dict[str, list[Observation]] = defaultdict(list)
+    for o in sorted(observations, key=lambda o: o.t):
+        by_view[o.view].append(o)
+    bins: dict[int, list[float]] = defaultdict(list)
+    for obs in by_view.values():
+        times = np.array([o.t for o in obs])
+        for i, a in enumerate(obs):
+            j = int(np.searchsorted(times, a.t + span_s))
+            if j >= len(obs) or obs[j].t - a.t > 2 * span_s:
+                continue
+            rate = _motion(a.pose, obs[j].pose) / (obs[j].t - a.t)
+            for k in range(int(a.t / bin_s), int(obs[j].t / bin_s) + 1):
+                bins[k].append(rate)
+    if not bins:
+        return []
+    still_bins = sorted(k for k, rates in bins.items() if np.median(rates) <= still_per_s)
+    holds: list[Hold] = []
+    run: list[int] = []
+    for k in still_bins + [None]:
+        if k is not None and run and k - run[-1] <= 2:  # tolerate a one-bin blip
+            run.append(k)
+            continue
+        if run:
+            start, end = run[0] * bin_s, (run[-1] + 1) * bin_s
+            if end - start >= min_hold_s:
+                holds.append(Hold(start, end, [o for o in observations if start <= o.t <= end]))
+        run = [k] if k is not None else []
+    return holds
+
+
+# ------------------------------------------------------------------ recognition
+
+
+def _medians(observations: list[Observation], height_cm: float) -> dict[str, dict[Facing, list[float]]]:
+    values: dict[str, dict[Facing, list[float]]] = defaultdict(lambda: defaultdict(list))
+    for o in observations:
+        view = facing(o.pose)
+        for name, value in compute(o.pose, height_cm).items():
+            values[name][view].append(value)
+    return values
+
+
+def _median_any(values, name: str) -> float | None:
+    pooled = [v for vs in values.get(name, {}).values() for v in vs]
+    return float(np.median(pooled)) if pooled else None
+
+
+def recognise(values) -> Position | None:
+    """Which position a hold looks like (Aaram Se looks like Vishram)."""
+    above = _median_any(values, "right_wrist_above_shoulder_cm")
+    if above is not None and above > 0:
+        return Position.SALUTE
+    behind = _median_any(values, "wrists_behind_hip_cm")
+    gap = _median_any(values, "ankle_gap_cm")
+    if gap is not None and gap > 22:
+        return Position.VISHRAM
+    if behind is not None and behind >= 7:
+        return Position.VISHRAM
+    if gap is not None or behind is not None:
+        return Position.SAVDHAN
+    return None
+
+
+# ------------------------------------------------------------------- evaluation
+
+
+def evaluate_hold(
+    hold: Hold, position: Position, height_cm: float = DEFAULT_HEIGHT_CM, values=None
+) -> PositionResult:
+    values = values if values is not None else _medians(hold.observations, height_cm)
+    results = []
+    for rule in RULES[position]:
+        if not rule.measurable:
+            results.append(RuleResult(rule, "not_measurable", None, None, None))
+            continue
+        by_view = values.get(rule.feature, {})
+        chosen = next((v for v in rule.views if len(by_view.get(v, [])) >= MIN_FRAMES_PER_RULE), None)
+        if chosen is None:
+            results.append(RuleResult(rule, "not_evaluable", None, None, None))
+            continue
+        samples = by_view[chosen]
+        value = float(np.median(samples))
+        score = rule.score(value)
+        status = "pass" if score >= 100 else "marginal" if score >= 50 else "fail"
+        results.append(RuleResult(rule, status, round(score, 1), value, chosen.value, len(samples)))
+    return PositionResult(position, hold, recognise(values), results)
+
+
+def evaluate(
+    observations: list[Observation], expected: Position | None = None, height_cm: float = DEFAULT_HEIGHT_CM
+) -> list[PositionResult]:
+    """Score every hold. Without ``expected`` the recognised position is scored."""
+    out = []
+    for hold in find_holds(observations):
+        values = _medians(hold.observations, height_cm)
+        detected = recognise(values)
+        target = expected or detected
+        if target is None:
+            continue
+        result = evaluate_hold(hold, target, height_cm, values)
+        result.detected = detected
+        out.append(result)
+    return out
+
+
+def main_result(results: list[PositionResult], expected: Position | None) -> PositionResult | None:
+    """The hold to report for a commanded position.
+
+    Prefer the longest hold in which the cadet was recognisably in the commanded
+    position (Aaram Se is recognised as Vishram: same feet and hands). If the
+    cadet never took that position, report the longest hold, whose ``detected``
+    shows what they did instead.
+    """
+    if not results:
+        return None
+    def looks_right(r: PositionResult) -> bool:
+        want = Position.VISHRAM if expected == Position.AARAM_SE else expected
+        return r.detected == want
+    matching = [r for r in results if expected is None or looks_right(r)]
+    return max(matching or results, key=lambda r: r.hold.duration)
