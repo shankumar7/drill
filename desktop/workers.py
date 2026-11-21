@@ -1,0 +1,144 @@
+"""Background work: evaluating a recorded take and running live cameras.
+
+Heavy work runs on QThreads so the window never freezes. The pose model is
+loaded once and shared.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+import traceback
+from collections import deque
+from pathlib import Path
+
+from PySide6.QtCore import QThread, Signal
+
+from backend.drill.evaluator import Observation, evaluate, main_result
+from backend.drill.take import load_take, main_subject
+from backend.media.sources import LiveCameraSource
+from backend.pose.estimators import PoseCache, create_estimator
+from desktop.settings import Settings, data_dir
+
+_estimator = None
+_estimator_key = None
+_estimator_lock = threading.Lock()
+
+
+def get_estimator(settings: Settings):
+    """Load (once) the pose model chosen in settings."""
+    global _estimator, _estimator_key
+    key = (settings.pose_model, settings.yolo_weights, settings.device)
+    with _estimator_lock:
+        if _estimator is None or _estimator_key != key:
+            weights = Path(settings.yolo_weights)
+            if not weights.is_absolute() and not weights.exists():
+                weights = data_dir() / "models" / settings.yolo_weights
+                weights.parent.mkdir(parents=True, exist_ok=True)
+            kwargs = settings.estimator_kwargs()
+            kwargs["weights"] = str(weights)
+            _estimator = create_estimator(settings.pose_model, **kwargs)
+            _estimator_key = key
+    return _estimator
+
+
+class TakeWorker(QThread):
+    """Run pose on every view of a recorded take, then evaluate it."""
+
+    progress = Signal(str, int)  # message, percent
+    finished_ok = Signal(object, object, object)  # take, results, main result
+    failed = Signal(str)
+
+    def __init__(self, take_dir: Path, position, height_cm: float, settings: Settings) -> None:
+        super().__init__()
+        self.take_dir = take_dir
+        self.position = position
+        self.height_cm = height_cm
+        self.settings = settings
+
+    def run(self) -> None:
+        try:
+            self.progress.emit("Loading pose model…", 2)
+            estimator = get_estimator(self.settings)
+            views = [v for v in ("front", "side", "back") if (self.take_dir / f"{v}.mp4").exists()]
+            done: dict[str, float] = {}
+
+            def on_progress(view: str, i: int, n: int) -> None:
+                done[view] = i / max(n, 1)
+                if i % 10 == 0 or i == n:
+                    pct = 5 + int(85 * sum(done.values()) / max(len(views), 1))
+                    self.progress.emit(f"Estimating pose: {view} camera ({i}/{n} frames)", pct)
+
+            self.progress.emit("Aligning camera views on audio…", 4)
+            take = load_take(self.take_dir, estimator, PoseCache(data_dir() / "cache" / "pose"), progress=on_progress)
+            self.progress.emit("Scoring held positions…", 95)
+            results = evaluate(take.observations, self.position, self.height_cm)
+            self.finished_ok.emit(take, results, main_result(results, self.position))
+        except Exception as exc:  # report every failure to the user
+            traceback.print_exc()
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
+class LiveWorker(QThread):
+    """Read live cameras, estimate pose, and re-evaluate the last few seconds."""
+
+    frames = Signal(object)  # {view: (image, pose | None)}
+    result = Signal(object)  # PositionResult | None
+    status = Signal(str)
+    failed = Signal(str)
+
+    WINDOW_S = 6.0
+    EVAL_EVERY_S = 0.5
+
+    def __init__(self, cameras: dict[str, str], position, height_cm: float, settings: Settings) -> None:
+        super().__init__()
+        self.cameras = {view: dev for view, dev in cameras.items() if dev.strip()}
+        self.position = position
+        self.height_cm = height_cm
+        self.settings = settings
+        self._stop = threading.Event()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def run(self) -> None:
+        sources: dict[str, LiveCameraSource] = {}
+        try:
+            if not self.cameras:
+                raise RuntimeError("No cameras configured. Add them in Settings.")
+            self.status.emit("Loading pose model…")
+            estimator = get_estimator(self.settings)
+            start = time.monotonic()
+            for view, dev in self.cameras.items():
+                device = int(dev) if dev.strip().isdigit() else dev.strip()
+                sources[view] = LiveCameraSource(device, view, clock_start=start)
+            self.status.emit(f"Live: {', '.join(sources)}")
+            history: deque[Observation] = deque()
+            last_eval = 0.0
+            while not self._stop.is_set():
+                shown = {}
+                for view, src in sources.items():
+                    frame = src.latest()
+                    if frame is None:
+                        continue
+                    subject = main_subject({0: estimator(frame.image)}).get(0)
+                    if subject is not None:
+                        history.append(Observation(frame.timestamp, view, subject))
+                    shown[view] = (frame.image, subject)
+                if shown:
+                    self.frames.emit(shown)
+                now = time.monotonic() - start
+                while history and history[0].t < now - self.WINDOW_S:
+                    history.popleft()
+                if now - last_eval >= self.EVAL_EVERY_S and history:
+                    last_eval = now
+                    results = evaluate(list(history), self.position, self.height_cm)
+                    self.result.emit(main_result(results, self.position))
+                if not shown:
+                    time.sleep(0.01)
+        except Exception as exc:
+            traceback.print_exc()
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+        finally:
+            for src in sources.values():
+                src.close()

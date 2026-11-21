@@ -1,0 +1,77 @@
+"""PDF report of one evaluation, rendered with Qt (no extra dependencies)."""
+
+from __future__ import annotations
+
+import html
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMarginsF, QSizeF
+from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter, QTextDocument
+
+from desktop.theme import STATUS_COLOURS, STATUS_LABELS
+from desktop.widgets import to_pixmap
+
+
+def _png_data_uri(image_bgr: np.ndarray, max_w: int = 320) -> str:
+    pix = to_pixmap(image_bgr)
+    if pix.width() > max_w:
+        pix = pix.scaledToWidth(max_w)
+    data = QByteArray()
+    buf = QBuffer(data)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    pix.save(buf, "PNG")
+    return "data:image/png;base64," + bytes(data.toBase64()).decode()
+
+
+def build_html(
+    *, cadet: str, unit: str, instructor: str, position: str, score: float | None, passed: bool,
+    detected: str, source: str, rules: list[dict], snapshots: dict[str, np.ndarray],
+) -> str:  # fmt: skip
+    colour = STATUS_COLOURS["pass"] if passed else STATUS_COLOURS["fail"]
+    rows = []
+    for r in rules:
+        value = "" if r.get("value") is None else f"{r['value']:.0f} {r.get('unit', '')}"
+        rows.append(
+            f"<tr><td style='background:{STATUS_COLOURS[r['status']]};color:white;text-align:center;font-weight:bold'>"
+            f"{STATUS_LABELS[r['status']]}</td><td>{html.escape(r['title'])}<br/><i style='color:#666'>"
+            f"“{html.escape(r.get('instruction', ''))}”</i></td><td>{value}</td><td>{html.escape(r.get('target') or '')}</td>"
+            f"<td>{html.escape(r.get('view') or '')}</td><td>{html.escape(r.get('ref') or '')}</td></tr>"
+        )
+    pics = "".join(
+        f"<td style='padding:4px;text-align:center'><img src='{_png_data_uri(img)}' height='220'/><br/>{html.escape(view)}</td>"
+        for view, img in snapshots.items()
+    )
+    score_txt = "–" if score is None else f"{score:.0f}"
+    return f"""
+<html><body style="font-family:'Segoe UI',sans-serif;font-size:10pt">
+<h2 style="margin:0">Drill Evaluation Report</h2>
+<p style="color:#555;margin-top:2px">{datetime.now():%d %b %Y, %H:%M}</p>
+<table cellpadding="4" style="margin-bottom:8px">
+<tr><td><b>Cadet</b></td><td>{html.escape(cadet)}</td><td width="30"></td><td><b>Unit</b></td><td>{html.escape(unit)}</td></tr>
+<tr><td><b>Position</b></td><td>{html.escape(position)}</td><td></td><td><b>Instructor</b></td><td>{html.escape(instructor)}</td></tr>
+<tr><td><b>Recognised as</b></td><td>{html.escape(detected)}</td><td></td><td><b>Source</b></td><td>{html.escape(source)}</td></tr>
+</table>
+<p style="font-size:20pt;font-weight:bold;color:{colour};margin:6px 0">Score {score_txt} — {"PASS" if passed else "NEEDS WORK"}</p>
+<table><tr>{pics}</tr></table>
+<table border="1" cellspacing="0" cellpadding="5" width="100%" style="border-collapse:collapse;border-color:#ccc">
+<tr style="background:#e8e1cf"><th>Result</th><th>Check</th><th>Measured</th><th>Target</th><th>Camera</th><th>Précis</th></tr>
+{"".join(rows)}
+</table>
+<p style="color:#666;font-size:8.5pt">Measurements are converted from pixels using the cadet's height and are approximate
+(about ±10%) without floor-calibrated cameras. "INSTRUCTOR" items cannot be judged by camera. "NO VIEW" means no camera
+had a clear view of that body part. Salute checks marked "standard practice" are not spelled out in the précis and should be
+confirmed by the instructor.</p>
+</body></html>"""
+
+
+def write_pdf(path: str | Path, html_text: str) -> None:
+    writer = QPdfWriter(str(path))
+    writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
+    writer.setPageLayout(QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait, QMarginsF(12, 12, 12, 12)))
+    writer.setResolution(110)
+    doc = QTextDocument()
+    doc.setHtml(html_text)
+    doc.setPageSize(QSizeF(writer.width(), writer.height()))
+    doc.print_(writer)
