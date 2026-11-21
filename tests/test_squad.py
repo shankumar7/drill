@@ -59,3 +59,20 @@ def test_squad_of_16_tracked_named_and_scored():
     assert summary["cadets"] == 16 and summary["scored"] == 16
     # every cadet is seen by at least two cameras in the corner layout
     assert min(len(c.latest_poses) for c in engine.cadets.values()) >= 1
+
+
+def test_floor_calibration_from_four_clicks():
+    from backend.calibration.floor import calibrate_rectangle, rectangle_floor_points
+
+    rng = np.random.default_rng(3)
+    cam = corner_cameras()[0]
+    floor = rectangle_floor_points(600, 400)
+    clicks, _ = cam.project(np.column_stack([floor, np.zeros(4)]))
+    cal = calibrate_rectangle("cam0", clicks + rng.normal(0, 1.0, clicks.shape), 600, 400)
+    probe = np.array([[300.0, 200.0], [50.0, 350.0]])
+    px, _ = cam.project(np.column_stack([probe, np.zeros(2)]))
+    assert np.max(np.linalg.norm(cal.mapper.transform_points(px) - probe, axis=1)) < 10.0
+    import pytest
+
+    with pytest.raises(ValueError):
+        calibrate_rectangle("cam0", [[0, 0], [1, 1], [2, 2], [3, 3]], 600, 400)

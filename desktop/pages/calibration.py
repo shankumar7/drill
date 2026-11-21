@@ -1,0 +1,202 @@
+"""Calibration page: click four floor marks per camera."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from backend.calibration.floor import MARK_NAMES, calibrate_rectangle
+from desktop.settings import Settings, data_dir
+from desktop.widgets import CameraTile
+
+COLOURS = [(60, 200, 90), (40, 170, 230), (230, 120, 50), (200, 60, 200)]
+
+
+def calibration_dir() -> Path:
+    path = data_dir() / "calibration"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+class ClickableTile(CameraTile):
+    """Camera tile that reports clicks in image pixel coordinates."""
+
+    def __init__(self, title: str, on_click) -> None:
+        super().__init__(title)
+        self.on_click = on_click
+        self.image_size: tuple[int, int] | None = None
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        pix = self.pixmap()
+        if self.image_size is None or pix is None or pix.isNull():
+            return
+        w, h = self.image_size
+        # the pixmap is centred in the label
+        ox = (self.width() - pix.width()) / 2
+        oy = (self.height() - pix.height()) / 2
+        x = (event.position().x() - ox) * w / pix.width()
+        y = (event.position().y() - oy) * h / pix.height()
+        if 0 <= x < w and 0 <= y < h:
+            self.on_click(float(x), float(y))
+
+
+class CalibrationPage(QWidget):
+    def __init__(self, settings: Settings) -> None:
+        super().__init__()
+        self.settings = settings
+        self.image: np.ndarray | None = None
+        self.points: list[tuple[float, float]] = []
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 16, 20, 16)
+        title = QLabel("Floor calibration")
+        title.setObjectName("PageTitle")
+        root.addWidget(title)
+        help_text = QLabel(
+            "Place four markers at the corners of a measured rectangle on the parade ground. For each camera, "
+            "load a frame and click the markers in order: 1 front-right, 2 front-left, 3 rear-left, 4 rear-right "
+            "(“front” = the side the squad faces). Do this once after the cameras are mounted."
+        )
+        help_text.setWordWrap(True)
+        help_text.setObjectName("Muted")
+        root.addWidget(help_text)
+
+        bar = QHBoxLayout()
+        form = QFormLayout()
+        self.camera = QComboBox()
+        self.camera.addItems(["front", "side", "back", "corner", "cam1", "cam2", "cam3", "cam4"])
+        self.camera.setEditable(True)
+        self.width = QDoubleSpinBox()
+        self.width.setRange(50, 5000)
+        self.width.setValue(600)
+        self.width.setSuffix(" cm wide")
+        self.depth = QDoubleSpinBox()
+        self.depth.setRange(50, 5000)
+        self.depth.setValue(400)
+        self.depth.setSuffix(" cm deep")
+        form.addRow("Camera", self.camera)
+        form.addRow("Rectangle", self.width)
+        form.addRow("", self.depth)
+        bar.addLayout(form)
+        buttons = QVBoxLayout()
+        grab = QPushButton("Grab frame from live camera")
+        grab.clicked.connect(self._grab_live)
+        load = QPushButton("Load frame from video or image…")
+        load.clicked.connect(self._load_file)
+        undo = QPushButton("Undo last point")
+        undo.clicked.connect(self._undo)
+        self.save_btn = QPushButton("Save calibration")
+        self.save_btn.setObjectName("Primary")
+        self.save_btn.clicked.connect(self._save)
+        for b in (grab, load, undo, self.save_btn):
+            buttons.addWidget(b)
+        bar.addLayout(buttons)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        bar.addWidget(self.status, 1)
+        root.addLayout(bar)
+
+        self.tile = ClickableTile("calibration", self._clicked)
+        root.addWidget(self.tile, 1)
+        self.saved = QLabel("")
+        self.saved.setObjectName("Muted")
+        root.addWidget(self.saved)
+        self._refresh_saved()
+        self._update()
+
+    def _refresh_saved(self) -> None:
+        names = sorted(p.stem for p in calibration_dir().glob("*.yaml"))
+        self.saved.setText("Calibrated cameras: " + (", ".join(names) if names else "none yet") + f"   ({calibration_dir()})")
+
+    def set_image(self, image: np.ndarray) -> None:
+        self.image = image
+        self.points = []
+        self.tile.image_size = (image.shape[1], image.shape[0])
+        self._update()
+
+    def _grab_live(self) -> None:
+        dev = self.settings.cameras.get(self.camera.currentText(), "").strip()
+        if not dev:
+            QMessageBox.information(self, "No camera", "Set this camera's device in Settings first.")
+            return
+        cap = cv2.VideoCapture(int(dev) if dev.isdigit() else dev)
+        ok, frame = cap.read()
+        cap.release()
+        if not ok:
+            QMessageBox.warning(self, "Camera", f"Could not read from camera {dev}.")
+            return
+        self.set_image(frame)
+
+    def _load_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Video or image", "", "Media (*.mp4 *.avi *.mov *.mkv *.jpg *.jpeg *.png)")
+        if not path:
+            return
+        if path.lower().endswith((".jpg", ".jpeg", ".png")):
+            image = cv2.imread(path)
+        else:
+            cap = cv2.VideoCapture(path)
+            ok, image = cap.read()
+            cap.release()
+            image = image if ok else None
+        if image is None:
+            QMessageBox.warning(self, "Load", "Could not read that file.")
+            return
+        self.camera.setEditText(Path(path).stem if not path.lower().endswith((".jpg", ".jpeg", ".png")) else self.camera.currentText())
+        self.set_image(image)
+
+    def _clicked(self, x: float, y: float) -> None:
+        if len(self.points) < 4:
+            self.points.append((x, y))
+            self._update()
+
+    def _undo(self) -> None:
+        if self.points:
+            self.points.pop()
+            self._update()
+
+    def _update(self) -> None:
+        if self.image is None:
+            self.tile.clear_frame("Load a frame to start")
+            self.status.setText("")
+            self.save_btn.setEnabled(False)
+            return
+        img = self.image.copy()
+        scale = max(1, int(round(max(img.shape[:2]) / 600)))
+        for i, (x, y) in enumerate(self.points):
+            cv2.circle(img, (int(x), int(y)), 7 * scale, COLOURS[i], -1, cv2.LINE_AA)
+            cv2.putText(img, f"{i + 1} {MARK_NAMES[i]}", (int(x) + 10 * scale, int(y) - 8 * scale),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6 * scale, COLOURS[i], 2 * scale, cv2.LINE_AA)  # fmt: skip
+        if len(self.points) == 4:
+            pts = np.array(self.points, np.int32)
+            cv2.polylines(img, [pts], True, (240, 240, 240), 2 * scale, cv2.LINE_AA)
+        self.tile.show_frame(img)
+        n = len(self.points)
+        self.status.setText(f"Click mark {n + 1}: {MARK_NAMES[n]}" if n < 4 else "All four marks set. Save the calibration.")
+        self.save_btn.setEnabled(n == 4)
+
+    def _save(self) -> None:
+        try:
+            cal = calibrate_rectangle(self.camera.currentText().strip(), self.points, self.width.value(), self.depth.value())
+        except ValueError as exc:
+            QMessageBox.warning(self, "Calibration", str(exc))
+            return
+        cal.save(calibration_dir())
+        self.status.setText(
+            f"Saved {cal.camera}. Four marks fit the mapping exactly, so check it: stand on a known spot "
+            "and confirm the squad page places you there."
+        )
+        self._refresh_saved()

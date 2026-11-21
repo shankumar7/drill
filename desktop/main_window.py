@@ -15,9 +15,11 @@ from PySide6.QtWidgets import (
 
 from backend.store.db import Store
 from desktop.pages.cadets import CadetsPage
+from desktop.pages.calibration import CalibrationPage
 from desktop.pages.evaluate import EvaluatePage
 from desktop.pages.history import HistoryPage
 from desktop.pages.settings_page import SettingsPage
+from desktop.pages.squad import SquadPage
 from desktop.settings import Settings, data_dir
 
 
@@ -50,14 +52,23 @@ class MainWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.evaluate = EvaluatePage(self.store, self.settings)
         self.cadets = CadetsPage(self.store, self.settings.default_height_cm)
+        self.squad = SquadPage(self.store, self.settings)
         self.history = HistoryPage(self.store)
+        self.calibration = CalibrationPage(self.settings)
         self.settings_page = SettingsPage(self.settings)
         self.cadets.changed.connect(self.evaluate.refresh_cadets)
         self.cadets.changed.connect(self.history.refresh)
 
         self.nav = QButtonGroup(self)
         for i, (label, page) in enumerate(
-            (("Evaluate", self.evaluate), ("Cadets", self.cadets), ("History", self.history), ("Settings", self.settings_page))
+            (
+                ("Evaluate", self.evaluate),
+                ("Squad", self.squad),
+                ("Cadets", self.cadets),
+                ("History", self.history),
+                ("Calibration", self.calibration),
+                ("Settings", self.settings_page),
+            )
         ):
             self.pages.addWidget(page)
             btn = QPushButton(label)
@@ -83,5 +94,6 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self.evaluate.shutdown()
+        self.squad.shutdown()
         self.store.close()
         super().closeEvent(event)

@@ -35,7 +35,8 @@ def test_main_window_shows_result_saves_and_exports(app, tmp_path, monkeypatch):
 
     window.evaluate._save()
     assert window.store.results(cid)[0]["passed"]
-    window.show_page(2)
+    window.show_page(3)
+    assert window.pages.currentWidget() is window.history
     assert window.history.table.rowCount() == 1
 
     pdf = tmp_path / "report.pdf"
