@@ -45,17 +45,17 @@ class VisarjanSequence:
             if is_right_turn:
                 tracker["state"] = "TURNED_RIGHT"
                 tracker["last_transition_time"] = now
-                return RuleResult("Visarjan Sequence", 33, "partial_pass", "Right turn detected. Waiting for salute.")
-            return RuleResult("Visarjan Sequence", 0, "fail", "Waiting for Dahine Murh (Right Turn)")
+                return RuleResult("Visarjan Sequence", "partial_pass", 33, "Right turn detected. Waiting for salute.")
+            return RuleResult("Visarjan Sequence", "fail", 0, "Waiting for Dahine Murh (Right Turn)")
             
         elif tracker["state"] == "TURNED_RIGHT":
             if is_saluting:
                 tracker["state"] = "SALUTED"
                 tracker["last_transition_time"] = now
-                return RuleResult("Visarjan Sequence", 66, "partial_pass", "Salute detected. Waiting for dispersal.")
+                return RuleResult("Visarjan Sequence", "partial_pass", 66, "Salute detected. Waiting for dispersal.")
             if now - tracker["last_transition_time"] > 5.0:
                 tracker["state"] = "WAITING_TURN" # Timeout, reset
-            return RuleResult("Visarjan Sequence", 33, "partial_pass", "Right turn detected. Waiting for salute.")
+            return RuleResult("Visarjan Sequence", "partial_pass", 33, "Right turn detected. Waiting for salute.")
             
         elif tracker["state"] == "SALUTED":
             # For dispersal, we just wait for them to start walking (legs apart) or leave frame.
@@ -66,16 +66,16 @@ class VisarjanSequence:
                 if ankle_dist > 40: # Taking a step
                     tracker["state"] = "DISPERSING"
                     tracker["last_transition_time"] = now
-                    return RuleResult("Visarjan Sequence", 100, "pass", "Dispersal step detected. Visarjan complete.")
+                    return RuleResult("Visarjan Sequence", "pass", 100, "Dispersal step detected. Visarjan complete.")
             
             if now - tracker["last_transition_time"] > 5.0:
                 tracker["state"] = "WAITING_TURN"
-            return RuleResult("Visarjan Sequence", 66, "partial_pass", "Salute detected. Waiting for dispersal.")
+            return RuleResult("Visarjan Sequence", "partial_pass", 66, "Salute detected. Waiting for dispersal.")
             
         elif tracker["state"] == "DISPERSING":
-            return RuleResult("Visarjan Sequence", 100, "pass", "Visarjan complete.")
+            return RuleResult("Visarjan Sequence", "pass", 100, "Visarjan complete.")
 
-        return RuleResult("Visarjan Sequence", 0, "fail", "Unknown state")
+        return RuleResult("Visarjan Sequence", "fail", 0, "Unknown state")
 
 class TejChalSequence:
     def __init__(self):
@@ -109,7 +109,7 @@ class TejChalSequence:
         buf = self.buffers[track_id]
         
         if len(buf) < 10:
-            return RuleResult(self.name, None, "not_evaluable", "Gathering marching data...")
+            return RuleResult(self.name, "not_evaluable", None, "Gathering marching data...")
             
         # Analyze the buffer
         max_wrist_dist = 0
@@ -143,11 +143,11 @@ class TejChalSequence:
         overall = int((arm_score + stride_score) / 2)
         
         if overall > 80:
-            return RuleResult(self.name, overall, "pass", f"Excellent marching cadence (Arm: {arm_score}%, Stride: {stride_score}%)")
+            return RuleResult(self.name, "pass", overall, f"Excellent marching cadence (Arm: {arm_score}%, Stride: {stride_score}%)")
         elif overall > 50:
-            return RuleResult(self.name, overall, "partial_pass", f"Weak marching cadence (Arm: {arm_score}%, Stride: {stride_score}%)")
+            return RuleResult(self.name, "partial_pass", overall, f"Weak marching cadence (Arm: {arm_score}%, Stride: {stride_score}%)")
         else:
-            return RuleResult(self.name, overall, "fail", f"Not marching or poor cadence (Arm: {arm_score}%, Stride: {stride_score}%)")
+            return RuleResult(self.name, "fail", overall, f"Not marching or poor cadence (Arm: {arm_score}%, Stride: {stride_score}%)")
 
 class ThaamSequence:
     def __init__(self):
@@ -194,15 +194,15 @@ class ThaamSequence:
             if norm_stride < 0.2: # Stride has closed (feet together)
                 tracker["state"] = "HALTED"
                 tracker["last_transition"] = now
-                return RuleResult(self.name, 50, "partial_pass", "Halt detected, checking Savdhan posture...")
-            return RuleResult(self.name, 0, "fail", "Waiting for Halt (feet together)")
+                return RuleResult(self.name, "partial_pass", 50, "Halt detected, checking Savdhan posture...")
+            return RuleResult(self.name, "fail", 0, "Waiting for Halt (feet together)")
             
         elif tracker["state"] == "HALTED":
             if norm_stride > 0.4:
                 # Started moving again
                 tracker["state"] = "MARCHING"
                 tracker["last_transition"] = now
-                return RuleResult(self.name, 0, "fail", "Broke halt, returned to marching")
+                return RuleResult(self.name, "fail", 0, "Broke halt, returned to marching")
                 
             # Must hold halt for at least 1 second to formally evaluate Savdhan
             if now - tracker["last_transition"] > 1.0:
@@ -210,17 +210,17 @@ class ThaamSequence:
                 results = [r.evaluate(detection) for r in self.savdhan_rules]
                 scored = [r.score for r in results if r.score is not None]
                 if not scored:
-                    return RuleResult(self.name, None, "not_evaluable", "Halted, but cannot see full body")
+                    return RuleResult(self.name, "not_evaluable", None, "Halted, but cannot see full body")
                 
                 avg_score = int(sum(scored) / len(scored))
                 if avg_score > 80:
-                    return RuleResult(self.name, avg_score, "pass", f"Excellent Halt into Savdhan ({avg_score}%)")
+                    return RuleResult(self.name, "pass", avg_score, f"Excellent Halt into Savdhan ({avg_score}%)")
                 else:
-                    return RuleResult(self.name, avg_score, "fail", f"Poor Savdhan posture after Halt ({avg_score}%)")
+                    return RuleResult(self.name, "fail", avg_score, f"Poor Savdhan posture after Halt ({avg_score}%)")
             else:
-                return RuleResult(self.name, 50, "partial_pass", "Holding Halt...")
+                return RuleResult(self.name, "partial_pass", 50, "Holding Halt...")
                 
-        return RuleResult(self.name, 0, "fail", "Unknown state")
+        return RuleResult(self.name, "fail", 0, "Unknown state")
 
 class MarchingSaluteSequence:
     def __init__(self, direction: str):
@@ -264,7 +264,7 @@ class MarchingSaluteSequence:
         buf = self.buffers[track_id]
         
         if len(buf) < 10:
-            return RuleResult(self.name, None, "not_evaluable", "Gathering marching data...")
+            return RuleResult(self.name, "not_evaluable", None, "Gathering marching data...")
             
         # Analyze the buffer for stride (Legs must be marching)
         max_ankle_dist = 0
@@ -281,23 +281,23 @@ class MarchingSaluteSequence:
         stride_score = 100 if norm_ankle > 0.6 else max(0, int(norm_ankle / 0.6 * 100))
         
         if stride_score < 40:
-            return RuleResult(self.name, stride_score, "fail", f"Cadet stopped marching (Stride: {stride_score}%)")
+            return RuleResult(self.name, "fail", stride_score, f"Cadet stopped marching (Stride: {stride_score}%)")
             
         # Evaluate upper body static salute
         results = [r.evaluate(detection) for r in self.upper_body_rules]
         scored = [r.score for r in results if r.score is not None]
         if not scored:
-            return RuleResult(self.name, None, "not_evaluable", "Marching, but cannot evaluate salute posture")
+            return RuleResult(self.name, "not_evaluable", None, "Marching, but cannot evaluate salute posture")
             
         upper_score = int(sum(scored) / len(scored))
         overall = int((stride_score + upper_score) / 2)
         
         if overall > 80:
-            return RuleResult(self.name, overall, "pass", f"Excellent Marching Salute (Stride: {stride_score}%, Salute: {upper_score}%)")
+            return RuleResult(self.name, "pass", overall, f"Excellent Marching Salute (Stride: {stride_score}%, Salute: {upper_score}%)")
         elif overall > 50:
-            return RuleResult(self.name, overall, "partial_pass", f"Weak Marching Salute (Stride: {stride_score}%, Salute: {upper_score}%)")
+            return RuleResult(self.name, "partial_pass", overall, f"Weak Marching Salute (Stride: {stride_score}%, Salute: {upper_score}%)")
         else:
-            return RuleResult(self.name, overall, "fail", f"Poor Marching Salute (Stride: {stride_score}%, Salute: {upper_score}%)")
+            return RuleResult(self.name, "fail", overall, f"Poor Marching Salute (Stride: {stride_score}%, Salute: {upper_score}%)")
 
 class MarchingTurnSequence:
     def __init__(self, turn_type: str):
@@ -355,7 +355,7 @@ class MarchingTurnSequence:
         # State Machine
         if tracker["state"] == "MARCHING_STRAIGHT":
             if not is_marching:
-                return RuleResult(self.name, 0, "fail", "Must be marching before turning")
+                return RuleResult(self.name, "fail", 0, "Must be marching before turning")
                 
             if tracker["initial_shoulder_width"] == 0 and current_shoulder_width > 0:
                 tracker["initial_shoulder_width"] = current_shoulder_width
@@ -365,24 +365,24 @@ class MarchingTurnSequence:
             if tracker["initial_shoulder_width"] > 0 and current_shoulder_width < (tracker["initial_shoulder_width"] * 0.6):
                 tracker["state"] = "TURNING"
                 tracker["last_transition"] = now
-                return RuleResult(self.name, 50, "partial_pass", "Turn detected. Maintaining stride...")
+                return RuleResult(self.name, "partial_pass", 50, "Turn detected. Maintaining stride...")
                 
-            return RuleResult(self.name, 0, "fail", "Marching straight. Waiting for turn.")
+            return RuleResult(self.name, "fail", 0, "Marching straight. Waiting for turn.")
             
         elif tracker["state"] == "TURNING":
             if not is_marching:
                 tracker["state"] = "MARCHING_STRAIGHT" # Reset
-                return RuleResult(self.name, 0, "fail", "Cadet stopped marching during the turn!")
+                return RuleResult(self.name, "fail", 0, "Cadet stopped marching during the turn!")
                 
             # Hold turn state for 1 second to ensure they continue marching through it
             if now - tracker["last_transition"] > 1.0:
                 tracker["state"] = "TURN_COMPLETED"
                 tracker["last_transition"] = now
-                return RuleResult(self.name, 100, "pass", "Marching Turn executed flawlessly without breaking stride.")
+                return RuleResult(self.name, "pass", 100, "Marching Turn executed flawlessly without breaking stride.")
                 
-            return RuleResult(self.name, 75, "partial_pass", "Turning... keep marching!")
+            return RuleResult(self.name, "partial_pass", 75, "Turning... keep marching!")
             
         elif tracker["state"] == "TURN_COMPLETED":
-            return RuleResult(self.name, 100, "pass", "Marching Turn completed.")
+            return RuleResult(self.name, "pass", 100, "Marching Turn completed.")
             
-        return RuleResult(self.name, 0, "fail", "Unknown state")
+        return RuleResult(self.name, "fail", 0, "Unknown state")
