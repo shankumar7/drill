@@ -85,11 +85,29 @@ class PositionResult:
 
 
 def _motion(a: Pose, b: Pose) -> float:
-    """Median keypoint movement between two poses, as a fraction of body height."""
+    """Keypoint movement between two poses, as a fraction of body height.
+
+    The 85th percentile, not the median: raising one arm into a salute moves
+    only two or three joints, and must still count as movement.
+    """
     ok = (a.keypoints[:, 2] > 0.4) & (b.keypoints[:, 2] > 0.4)
     if ok.sum() < 5 or a.height_px <= 0:
         return float("inf")
-    return float(np.median(np.linalg.norm(a.keypoints[ok, :2] - b.keypoints[ok, :2], axis=1)) / a.height_px)
+    return float(np.percentile(np.linalg.norm(a.keypoints[ok, :2] - b.keypoints[ok, :2], axis=1), 85) / a.height_px)
+
+
+def _smoothed(obs: list[Observation], radius: int = 2) -> list[Pose]:
+    """Each pose averaged with its neighbours (pose-model jitter is not movement)."""
+    out = []
+    kps = [o.pose.keypoints for o in obs]
+    for i, o in enumerate(obs):
+        lo, hi = max(0, i - radius), min(len(obs), i + radius + 1)
+        window = np.stack([k for k in kps[lo:hi] if k.shape == kps[i].shape])
+        k = kps[i].copy()
+        k[:, :2] = window[:, :, :2].mean(axis=0)
+        k[:, 2] = window[:, :, 2].min(axis=0)
+        out.append(Pose(k, o.pose.schema, o.pose.bbox, o.pose.score))
+    return out
 
 
 def find_holds(
@@ -114,11 +132,12 @@ def find_holds(
     bins: dict[int, list[float]] = defaultdict(list)
     for obs in by_view.values():
         times = np.array([o.t for o in obs])
+        smoothed = _smoothed(obs)
         for i, a in enumerate(obs):
             j = int(np.searchsorted(times, a.t + span_s))
             if j >= len(obs) or obs[j].t - a.t > 2 * span_s:
                 continue
-            rate = _motion(a.pose, obs[j].pose) / (obs[j].t - a.t)
+            rate = _motion(smoothed[i], smoothed[j]) / (obs[j].t - a.t)
             for k in range(int(a.t / bin_s), int(obs[j].t / bin_s) + 1):
                 bins[k].append(rate)
     if not bins:
