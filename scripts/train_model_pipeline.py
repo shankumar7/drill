@@ -6,7 +6,7 @@ import re
 import sys
 
 # Ensure backend can be imported
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from backend.inference.pose_estimator import YoloPoseEstimator
 from backend.evaluation.geometry import angle_degrees, segment_length
 
@@ -249,8 +249,8 @@ This report summarizes the data-driven geometric thresholds extracted by running
 
 All thresholds have been automatically updated in the corresponding rule files in `backend/evaluation/rules/`.
 """
-    workspace_root = os.path.dirname(os.path.abspath(__file__))
-    report_path = os.path.join(workspace_root, "training_report.md")
+    workspace_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    report_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "training_report.md")
     with open(report_path, "w") as f:
         f.write(report_content)
     print("Saved training_report.md to workspace.")

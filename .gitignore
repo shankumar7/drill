@@ -63,3 +63,20 @@ python-dist/
 
 # Local error logs
 fusion_error.txt
+
+# Databases (contain cadet personal data - never commit)
+*.db
+*.sqlite3
+
+# Drill footage / datasets (too large for git)
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.zip
+data/
+footage/
+
+# Node
+node_modules/
+.next/
