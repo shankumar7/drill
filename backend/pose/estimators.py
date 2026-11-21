@@ -1,0 +1,167 @@
+"""Pose estimators behind one interface, plus an on-disk cache for recordings.
+
+* ``YoloPoseEstimator``: Ultralytics YOLO11-pose, COCO 17 keypoints. Works
+  everywhere; downloads its weights from GitHub on first use.
+* ``RtmPoseEstimator``: RTMPose "body with feet" via ``rtmlib`` (ONNX Runtime),
+  Halpe 26 keypoints incl. heels and toes. Downloads its models from
+  download.openmmlab.com on first use.
+
+``create_estimator("auto")`` prefers RTMPose when it can be loaded and falls
+back to YOLO, so rules that need heels and toes run wherever possible.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from pathlib import Path
+from typing import Protocol
+
+import numpy as np
+
+from backend.pose.skeleton import Pose
+
+LOGGER = logging.getLogger(__name__)
+
+
+def best_device() -> str:
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            return "cuda"
+    except ImportError:  # pragma: no cover
+        pass
+    return "cpu"
+
+
+class PoseEstimator(Protocol):
+    name: str
+    schema: str
+
+    def __call__(self, image: np.ndarray) -> list[Pose]: ...
+
+
+class YoloPoseEstimator:
+    schema = "coco17"
+
+    def __init__(self, weights: str = "yolo11m-pose.pt", device: str | None = None, conf: float = 0.35, imgsz: int = 960):
+        from ultralytics import YOLO
+
+        self.device = device or best_device()
+        self.model = YOLO(weights)
+        self.conf = conf
+        self.imgsz = imgsz
+        self.name = f"yolo:{Path(weights).stem}"
+
+    def __call__(self, image: np.ndarray) -> list[Pose]:
+        result = self.model.predict(
+            image, conf=self.conf, imgsz=self.imgsz, device=self.device, verbose=False
+        )[0]
+        if result.keypoints is None or result.boxes is None:
+            return []
+        kps = result.keypoints.data.cpu().numpy()
+        boxes = result.boxes.data.cpu().numpy()
+        return [Pose(kps[i], "coco17", boxes[i, :4], float(boxes[i, 4])) for i in range(len(kps))]
+
+
+class RtmPoseEstimator:
+    schema = "halpe26"
+
+    def __init__(self, mode: str = "balanced", device: str | None = None):
+        from rtmlib import BodyWithFeet
+
+        device = device or best_device()
+        backend = "onnxruntime"
+        self.model = BodyWithFeet(mode=mode, backend=backend, device=device)
+        self.name = f"rtmpose-halpe26:{mode}"
+
+    def __call__(self, image: np.ndarray) -> list[Pose]:
+        keypoints, scores = self.model(image)
+        poses = []
+        for kp, sc in zip(keypoints, scores):
+            pts = np.column_stack([kp, sc])
+            visible = pts[pts[:, 2] > 0.3, :2]
+            bbox = np.concatenate([visible.min(0), visible.max(0)]) if len(visible) else np.zeros(4)
+            poses.append(Pose(pts, "halpe26", bbox, float(np.mean(sc))))
+        return poses
+
+
+def create_estimator(kind: str = "auto", **kwargs) -> PoseEstimator:
+    """``kind``: "auto", "rtmpose" or "yolo"."""
+    if kind in ("auto", "rtmpose"):
+        try:
+            return RtmPoseEstimator(**{k: v for k, v in kwargs.items() if k in ("mode", "device")})
+        except Exception as exc:  # model download blocked, rtmlib missing, ...
+            if kind == "rtmpose":
+                raise
+            LOGGER.warning("RTMPose unavailable (%s); falling back to YOLO11-pose without heel/toe points", exc)
+    return YoloPoseEstimator(**{k: v for k, v in kwargs.items() if k in ("weights", "device", "conf", "imgsz")})
+
+
+class PoseCache:
+    """Pose results for a recorded video, computed once and stored as JSON.
+
+    Keyed by the video's size + first MB and the estimator name, so a changed
+    file or a different model never returns stale results.
+    """
+
+    def __init__(self, directory: str | Path) -> None:
+        self.directory = Path(directory)
+        self.directory.mkdir(parents=True, exist_ok=True)
+
+    def _key(self, video: Path, estimator_name: str) -> Path:
+        h = hashlib.sha1()
+        h.update(str(video.stat().st_size).encode())
+        with video.open("rb") as fh:
+            h.update(fh.read(1 << 20))
+        h.update(estimator_name.encode())
+        return self.directory / f"{video.stem}-{h.hexdigest()[:16]}.json"
+
+    def load(self, video: str | Path, estimator_name: str) -> dict[int, list[Pose]] | None:
+        path = self._key(Path(video), estimator_name)
+        if not path.exists():
+            return None
+        data = json.loads(path.read_text())
+        return {
+            int(i): [Pose(np.array(p["k"]), data["schema"], np.array(p["b"]), p["s"]) for p in poses]
+            for i, poses in data["frames"].items()
+        }
+
+    def save(self, video: str | Path, estimator_name: str, schema: str, frames: dict[int, list[Pose]]) -> None:
+        path = self._key(Path(video), estimator_name)
+        data = {
+            "schema": schema,
+            "frames": {
+                str(i): [{"k": np.round(p.keypoints, 2).tolist(), "b": np.round(p.bbox, 1).tolist(), "s": round(p.score, 3)} for p in poses]
+                for i, poses in frames.items()
+            },
+        }
+        path.write_text(json.dumps(data))
+
+
+def poses_for_video(video: str | Path, estimator: PoseEstimator, cache: PoseCache | None = None, progress=None) -> dict[int, list[Pose]]:
+    """Run (or load cached) pose estimation on every frame of a video."""
+    import cv2
+
+    if cache is not None:
+        cached = cache.load(video, estimator.name)
+        if cached is not None:
+            return cached
+    cap = cv2.VideoCapture(str(video))
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    frames: dict[int, list[Pose]] = {}
+    index = 0
+    while True:
+        ok, image = cap.read()
+        if not ok:
+            break
+        frames[index] = estimator(image)
+        index += 1
+        if progress is not None:
+            progress(index, total)
+    cap.release()
+    if cache is not None:
+        cache.save(video, estimator.name, estimator.schema, frames)
+    return frames
