@@ -1,0 +1,118 @@
+"""Frame sources with real timestamps: recorded files and live cameras.
+
+Every frame carries a timestamp in seconds on a shared session clock. For a
+recording that is ``frame_index / fps + offset`` (the offset comes from audio
+synchronisation), so replays are deterministic. For a live camera it is the
+monotonic time of capture relative to session start.
+"""
+
+from __future__ import annotations
+
+import platform
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+
+@dataclass(slots=True)
+class Frame:
+    view: str
+    index: int
+    timestamp: float  # seconds on the session clock
+    image: np.ndarray
+
+
+class VideoFileSource:
+    """A recorded camera view. ``offset`` shifts it onto the session clock."""
+
+    def __init__(self, path: str | Path, view: str, offset: float = 0.0) -> None:
+        self.path = Path(path)
+        self.view = view
+        self.offset = offset
+        self._cap = cv2.VideoCapture(str(self.path))
+        if not self._cap.isOpened():
+            raise RuntimeError(f"Cannot open video {self.path}")
+        self.fps = self._cap.get(cv2.CAP_PROP_FPS) or 30.0
+        self.frame_count = int(self._cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        self.size = (int(self._cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(self._cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+        self._next = 0
+
+    @property
+    def duration(self) -> float:
+        return self.frame_count / self.fps
+
+    @property
+    def start(self) -> float:
+        return self.offset
+
+    @property
+    def end(self) -> float:
+        return self.offset + self.duration
+
+    def frame_at(self, t: float) -> Frame | None:
+        """Frame showing session time ``t`` (None outside the recording)."""
+        index = int(round((t - self.offset) * self.fps))
+        if index < 0 or index >= self.frame_count:
+            return None
+        if index != self._next:
+            self._cap.set(cv2.CAP_PROP_POS_FRAMES, index)
+        ok, image = self._cap.read()
+        if not ok:
+            return None
+        self._next = index + 1
+        return Frame(self.view, index, index / self.fps + self.offset, image)
+
+    def close(self) -> None:
+        self._cap.release()
+
+
+class LiveCameraSource:
+    """A live camera (USB index or RTSP/HTTP URL) read on its own thread.
+
+    Only the newest frame is kept, so a slow consumer never builds up latency.
+    """
+
+    def __init__(self, device: int | str, view: str, clock_start: float | None = None) -> None:
+        self.device = device
+        self.view = view
+        self.clock_start = time.monotonic() if clock_start is None else clock_start
+        backend = cv2.CAP_DSHOW if isinstance(device, int) and platform.system() == "Windows" else cv2.CAP_ANY
+        self._cap = cv2.VideoCapture(device, backend)
+        if not self._cap.isOpened():
+            raise RuntimeError(f"Cannot open camera {device!r}")
+        self._cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        self._latest: Frame | None = None
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self.dropped = 0
+        self._thread = threading.Thread(target=self._loop, name=f"camera-{view}", daemon=True)
+        self._thread.start()
+
+    def _loop(self) -> None:
+        index = 0
+        while not self._stop.is_set():
+            ok, image = self._cap.read()
+            stamp = time.monotonic() - self.clock_start
+            if not ok:
+                time.sleep(0.05)
+                continue
+            with self._lock:
+                if self._latest is not None:
+                    self.dropped += 1
+                self._latest = Frame(self.view, index, stamp, image)
+            index += 1
+
+    def latest(self) -> Frame | None:
+        """Newest frame not yet taken (None if nothing new arrived)."""
+        with self._lock:
+            frame, self._latest = self._latest, None
+        return frame
+
+    def close(self) -> None:
+        self._stop.set()
+        self._thread.join(timeout=1.0)
+        self._cap.release()

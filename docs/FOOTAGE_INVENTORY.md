@@ -7,7 +7,7 @@ Dataset shared on Google Drive (`Drill Footages/`), 168 MB. Footage is not store
 
 - One person (an instructor) demonstrates each drill, indoors, filmed on phones in portrait (about 480x864, 30 fps). These are correct reference examples; there is no group footage yet.
 - 13 of 30 takes have all three views (front, side, back); 11 takes have a single view.
-- The views of a take are **not time-synchronised**: their durations differ by up to 20 s (e.g. Tezz_Chal take_2: 3.1 / 6.3 / 23.4 s). `keypoints.json` indexes frames by frame number, not time, so views must be aligned (e.g. on a foot stamp) before they can be combined.
+- The views of a take **start within about 0.2 s of each other** (measured by aligning their audio with `backend/media/audio_sync.py`). Their durations differ by up to 20 s (e.g. Tezz_Chal take_2: 3.1 / 6.3 / 23.4 s) only because recording stopped at different times. The remaining 0.1–0.2 s (3–6 frames) still matters at a foot stamp, so views are aligned on audio before being combined.
 - Keypoints are 17-point COCO (no heel/toe points), stored for every 3rd frame.
 - A bystander is visible in some front views.
 
