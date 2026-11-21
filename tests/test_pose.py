@@ -6,10 +6,10 @@ from backend.pose.skeleton import COCO17, Pose
 
 def standing_pose():
     k = np.zeros((17, 3))
-    k[:, 2] = 0.9
+    # joints not listed below are undetected (confidence 0)
     pts = {"nose": (100, 20), "left_ankle": (110, 200), "right_ankle": (90, 200), "left_shoulder": (115, 50), "right_shoulder": (85, 50)}
     for name, (x, y) in pts.items():
-        k[COCO17.index(name), :2] = (x, y)
+        k[COCO17.index(name)] = (x, y, 0.9)
     return Pose(k, "coco17", np.array([80, 10, 120, 205]), 0.9)
 
 
