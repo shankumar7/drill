@@ -95,6 +95,12 @@ class Store:
     def update_cadet(self, cadet_id: int, **fields) -> None:
         allowed = {"name", "number", "unit", "height_cm", "photo"}
         fields = {k: v for k, v in fields.items() if k in allowed}
+        if "name" in fields:
+            if not str(fields["name"]).strip():
+                raise ValueError("Cadet name is required")
+            fields["name"] = str(fields["name"]).strip()
+        if "height_cm" in fields and not 120 <= fields["height_cm"] <= 220:
+            raise ValueError("Height must be between 120 and 220 cm")
         if not fields:
             return
         assignments = ", ".join(f"{k} = ?" for k in fields)

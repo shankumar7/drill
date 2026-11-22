@@ -42,6 +42,7 @@ class Take:
     offsets: dict[str, float]
     fps: dict[str, float]
     observations: list[Observation]
+    aligned: dict[str, bool] = None  # False: audio too unclear, view assumed to start with the others
 
     @property
     def expected(self) -> Position | None:
@@ -155,7 +156,8 @@ def load_take(path: str | Path, estimator: PoseEstimator, cache: PoseCache | Non
     if not videos:
         raise FileNotFoundError(f"No front/side/back videos in {path}")
     sync = align_views(videos) if len(videos) > 1 else {v: None for v in videos}
-    offsets = {v: (s.offset if s is not None and s.confidence >= 1.2 else 0.0) for v, s in sync.items()}
+    aligned = {v: (s is None or s.confidence >= 1.2) for v, s in sync.items()}
+    offsets = {v: (s.offset if s is not None and aligned[v] else 0.0) for v, s in sync.items()}
     fps, observations = {}, []
     for view, video in videos.items():
         cap = cv2.VideoCapture(str(video))
@@ -165,4 +167,4 @@ def load_take(path: str | Path, estimator: PoseEstimator, cache: PoseCache | Non
         for index, pose in main_subject(frames).items():
             observations.append(Observation(index / fps[view] + offsets[view], view, pose))
     observations.sort(key=lambda o: o.t)
-    return Take(path, videos, offsets, fps, observations)
+    return Take(path, videos, offsets, fps, observations, aligned)

@@ -242,7 +242,8 @@ class EvaluatePage(QWidget):
             if v not in self.sources:
                 tile.clear_frame(f"{v.capitalize()} camera\nnot recorded")
         self._show_result(best, n_holds=len(results))
-        self.progress_label.setText(f"Views aligned on audio: " + ", ".join(f"{v} {o:+.2f} s" for v, o in take.offsets.items()))
+        parts = [f"{v} {o:+.2f} s" if take.aligned.get(v, True) else f"{v} NOT aligned (sound unclear)" for v, o in take.offsets.items()]
+        self.progress_label.setText("Views aligned on audio: " + ", ".join(parts))
         self._set_playback(True)
         self._jump_to_hold()
 
@@ -331,6 +332,8 @@ class EvaluatePage(QWidget):
             self.run_btn.setText("Start live")
             self.progress_label.setText("Live stopped")
             return
+        self._stop_playback()
+        self.last_frames = {}
         for tile in self.tiles.values():
             tile.clear_frame()
         self.live = LiveWorker(self.settings.cameras, self._position(), self._height(), self.settings)
@@ -386,7 +389,8 @@ class EvaluatePage(QWidget):
         self.export_pdf_to(Path(path))
 
     def export_pdf_to(self, path: Path) -> None:
-        self._jump_to_hold()
+        if self.source_box.currentIndex() == 0:  # recorded: snapshot the middle of the hold
+            self._jump_to_hold()
         cadet = self.store.cadet(self.cadet_box.currentData()) if self.cadet_box.currentData() else None
         source = f"{self.take_dir.parent.name}/{self.take_dir.name}" if self.source_box.currentIndex() == 0 else "live cameras"
         html_text = build_html(

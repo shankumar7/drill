@@ -19,6 +19,10 @@ def test_cadets_crud_and_validation(tmp_path):
         store.add_cadet("  ")
     with pytest.raises(ValueError):
         store.add_cadet("Too Tall", height_cm=300)
+    with pytest.raises(ValueError):
+        store.update_cadet(cid, name="   ")
+    with pytest.raises(ValueError):
+        store.update_cadet(cid, height_cm=40)
     store.delete_cadet(cid)
     assert store.cadet(cid) is None
 
