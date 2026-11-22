@@ -1,138 +1,190 @@
 # Military Drill Evaluation System
 
-Automatic evaluation of foot drill for a **squad of cadets**. One computer with four cameras tracks every cadet with a persistent identity and scores each cadet's drill against the drill précis (*Drill Précis, Terminal Behaviour: NH Course*).
+A desktop application that evaluates **foot drill** against the drill précis (*Drill Précis, Terminal Behaviour: NH Course*), for one cadet or a **whole squad**. One computer with up to four cameras tracks every cadet with a persistent identity, measures their posture in degrees and centimetres, and reports each check with the précis paragraph it comes from.
 
-> **Status:** the desktop app works end to end on recorded footage: single-cadet evaluation of Savdhan, Vishram, Aaram Se and Salute, with history and PDF reports. Squad mode (floor calibration, persistent identities, per-cadet scores) is built and tested in simulation, and needs a recording of a real squad with the four corner cameras. Marching (pace rate) is experimental. The older code (`backend/api.py`, `web-ui/`, `main_gui.py`) is legacy and will be removed.
+> **Status**
+> - **Works end to end on recorded footage:** single-cadet evaluation of Savdhan, Vishram, Aaram Se and Salute, with cadet records, history and PDF reports. Every correct demonstration in the shared footage passes.
+> - **Built, tested in simulation:** squad mode (floor calibration, persistent identities for 16 cadets, per-cadet scores). It needs a recording of a real squad with the four corner cameras.
+> - **Experimental:** quick and slow march (pace rate). The algorithm works on synthetic marching; the shared clips are too short and hand-held to validate it.
 
-## Quick start (Windows, the evaluation PC)
+---
 
-1. Install Python 3.11 or newer from python.org (tick "Add to PATH").
-2. Right-click `setup_windows.ps1` → *Run with PowerShell*. It installs everything, including PyTorch with CUDA for the RTX 50-series GPU, and reports whether the GPU is in use.
-3. Start the app with `start_app.ps1`, or run `backend\venv\Scripts\python -m desktop`.
+## Contents
 
-The first evaluation downloads the pose model (internet needed once).
+1. [Quick start](#quick-start-windows-evaluation-pc)
+2. [Using the app](#using-the-app)
+3. [How it works: architecture](#how-it-works-architecture)
+4. [Verdicts and how scoring works](#verdicts-and-how-scoring-works)
+5. [Design decisions and why](#design-decisions-and-why)
+6. [Can one PC evaluate a squad of 16?](#can-one-pc-evaluate-a-squad-of-16-with-four-cameras)
+7. [Limitations](#limitations)
+8. [Status and what is still needed](#status-and-what-is-still-needed)
+9. [Development](#development)
+
+---
+
+## Quick start (Windows evaluation PC)
+
+1. Install **Python 3.11 or newer** from python.org (tick *Add to PATH*).
+2. Right-click **`setup_windows.ps1`** → *Run with PowerShell*. It creates the environment, installs PyTorch with CUDA 12.8 when an NVIDIA GPU is present (required for RTX 50-series cards, which also need NVIDIA driver 570 or newer), installs everything else, and prints whether the GPU is in use.
+3. Start the app with **`start_app.ps1`**, or run `backend\venv\Scripts\python -m desktop`.
+
+The first evaluation downloads the pose model (internet needed once). App data (database, calibration, pose cache, settings) lives in `%APPDATA%\DrillEval`, never in this repository.
 
 ## Using the app
 
 | Page | What it does |
 |---|---|
-| **Evaluate** | One cadet: open a recorded take (a folder with `front.mp4`, `side.mp4`, `back.mp4`, any subset) or use live cameras, choose the commanded position and the cadet, press *Evaluate*. You see the aligned camera views with the skeleton (failing body parts in red), the score, and every check with measured value, target, camera and précis paragraph. It warns when the cadet held a different position than commanded. *Save to cadet record* and *Export PDF*. |
-| **Squad** | All cadets at once with the calibrated cameras (live, or a recorded folder with one video per camera). Fall the squad in, press *Roll call*: cadets are named in roster order, front rank first from the right marker. The table shows every cadet's position, score and what needs work. |
-| **Cadets** | Roster: name, number, unit, height (height sets the measurement scale). Imports names and photos from the old app's `cadets.db` (not the PINs). |
+| **Evaluate** | One cadet. Open a recorded take (a folder with `front.mp4`, `side.mp4`, `back.mp4`, any subset) or use live cameras; choose the commanded position and the cadet; press *Evaluate*. You get the camera views lined up in time with the skeleton drawn (body parts of failing checks in red/orange), replay with *Jump to hold*, the score and verdict, and every check with measured value, target, camera and précis paragraph. *Save to cadet record*, *Export PDF*. |
+| **Squad** | All cadets at once with the calibrated cameras, live or from a recorded folder (one video per camera, named like the camera). Fall the squad in and press *Roll call*: tick who is on parade, and names are given in that order, front rank first from the right marker. The table shows every cadet's slot, cameras seeing them, position, score, verdict and what needs work. |
+| **Cadets** | Roster: name, number, unit, **height** (height sets the measurement scale for single-camera footage). Can import names and photos from the old app's `cadets.db` (PINs are not imported). |
 | **History** | Saved results per cadet, with every check. |
-| **Calibration** | Once after mounting the cameras: put four markers at the corners of a measured rectangle, then click them in each camera's image. |
-| **Settings** | Instructor, unit, quick-march standard (120 / 135 / 140 / 116 / 110), pose model, GPU/CPU, and camera devices (USB index or `rtsp://` URL). |
+| **Calibration** | Once after mounting the cameras: put four markers at the corners of a measured rectangle on the parade ground, then click them in each camera's image (front-right, front-left, rear-left, rear-right). |
+| **Settings** | Instructor and unit; quick-march standard (unit 120, recruits 135, rifle units 140, NCC boys 116, NCC girls 110 paces/min); pose model; GPU or CPU; live camera devices (USB index such as `0`, or an `rtsp://` URL). |
 
-Data (database, calibration, pose cache, settings) lives in `%APPDATA%\DrillEval` on Windows, never in the repository.
-
-What each check measures and where its target comes from: [docs/RULES.md](docs/RULES.md). The footage received so far: [docs/FOOTAGE_INVENTORY.md](docs/FOOTAGE_INVENTORY.md).
+From the command line, `python scripts/evaluate_take.py <take folder>` prints the same report without the app.
 
 ---
 
-## Can one computer evaluate a squad of 16 with four cameras?
+## How it works: architecture
 
-**Yes, for the standing drills and quick/slow march, if the cameras are placed right and a GPU is used.** Some details in the précis cannot be measured from cameras at parade-ground distance. The sections below give the numbers.
+### The pipeline
 
-### 1. Compute
+```mermaid
+flowchart LR
+    subgraph Input
+      V[Recorded videos<br/>front / side / back] --> S[Audio alignment<br/>media/audio_sync]
+      L[Live cameras<br/>USB / RTSP] --> T[Timestamped frames<br/>media/sources]
+      S --> T
+    end
+    T --> P[Pose estimation<br/>pose/estimators<br/>YOLO11 or RTMPose+feet]
+    P --> M1[Single cadet:<br/>follow the main subject<br/>drill/take]
+    P --> M2[Squad:<br/>feet onto the floor,<br/>multi-camera tracker<br/>tracking/, squad/]
+    M1 --> O[Per-cadet observations<br/>time, camera, pose]
+    M2 --> O
+    O --> H[Hold detection<br/>drill/evaluator]
+    O --> MR[March rhythm<br/>drill/march]
+    H --> F[Features in degrees and cm<br/>drill/features]
+    F --> R[Recognise position,<br/>score précis rules<br/>drill/rules]
+    MR --> R
+    R --> VD[Verdict]
+    VD --> UI[Desktop app<br/>desktop/]
+    VD --> DB[(SQLite<br/>store/db)]
+    UI --> PDF[PDF report]
+```
 
-Each synchronized time step needs one person detector pass per camera (4 images) and one pose estimate per visible cadet per camera (about 16 × 2.2 ≈ 35–64 crops).
+1. **Frames with real timestamps** (`backend/media/sources.py`). A recorded frame's time is `frame / fps + offset`, so replaying a take always gives the same result. A live frame is stamped with the monotonic clock when captured; only the newest frame is kept, so a slow computer never builds up lag.
+2. **Audio alignment** (`backend/media/audio_sync.py`). Phones started by hand begin at different moments, but they all hear the same stamps and words of command. The onset envelopes of their audio are cross-correlated to find each view's offset. A view whose sound is too unclear is reported as "not aligned" rather than silently assumed in sync.
+3. **Pose estimation** (`backend/pose/`). One interface for two models: **RTMPose body-with-feet** (26 points including heels and toes, needed for the 30° foot angle and toe gap) when it can be downloaded, otherwise **YOLO11-pose** (17 points). Rules ask for joints by name, so they work with either. Results for recorded videos are cached on disk.
+4. **Who is who.**
+   - **Single cadet** (`backend/drill/take.py`): every person is tracked within each view, and the dominant one (in view longest, nearest) is the cadet. Bystanders appear *at the same time* as the cadet and are never merged; pieces of the cadet's track split by a moved hand-held camera are joined. Duplicate detections of one person (a box inside another *with the feet in the same place*) are dropped.
+   - **Squad** (`backend/tracking/`, `backend/squad/`): each camera is calibrated to the floor (a homography from pixels to centimetres). Each detected cadet's foot point is projected onto that shared floor, and all cameras vote for the same physical position. Identity lives on the floor, not in a camera: Kalman filters with optimal assignment keep **one ID per cadet**, a cadet hidden from every camera is re-acquired with the same ID, and while hidden their predicted position follows the rest of the squad. Roll call attaches names by formation slot.
+5. **Hold detection** (`backend/drill/evaluator.py`). Positions are judged while *held*, not while moving into them. Movement is measured between poses 0.2 s apart, after averaging over five frames (model jitter is not movement), using the 85th percentile of joint movement (raising one arm into a salute moves only a few joints). The median over all cameras decides, so one shaky view cannot break a hold.
+6. **Features** (`backend/drill/features.py`). For every pose: which way the cadet faces *this camera* (front, back or profile, read from the pose, not the camera label: a cadet who turns is still measured correctly), then angles (knees, elbows, upper arm, trunk lean, shoulder tilt) and distances in centimetres (heel gap, arm to trouser seam, hands behind the back). Pixels become centimetres through the cadet's height, or exactly through the floor calibration in squad mode.
+7. **Rules** (`backend/drill/rules.py`, `backend/drill/march.py`). Each check is data: précis wording and paragraph, the feature it measures, the views that can judge it, a target range and a tolerance. For each check the best available camera's median over the hold is scored. The full list is in [docs/RULES.md](docs/RULES.md).
+8. **Verdict** (next section), then **storage** (`backend/store/db.py`, SQLite: cadets, sessions, results with every check) and the **PDF report** (`desktop/report.py`, rendered by Qt with camera snapshots).
 
-| Hardware | Expected rate (all 4 cameras) | Good enough for |
-|---|---|---|
-| NVIDIA RTX 50-series GPU (target machine; e.g. RTX 5050/5060, 8 GB), TensorRT FP16 | ~10–15 evaluations/s *(estimate)* | Standing positions, turns, salutes, quick/slow march (cadence and step length need ≥ 10/s) |
-| CPU only (modern 8-core), OpenVINO/ONNX | ~1–3 evaluations/s *(estimate)* | Standing positions only (Savdhan, Vishram, Aaram Se, stationary salute) |
+### Module map
 
-These are planning estimates, not measurements. Stage 2 benchmarks the real models on the real machine. Drill doesn't need 30 fps: holding a position is judged over seconds, and a quick-march pace takes 0.5 s, so 10–15 evaluations per second is enough. Cameras can still record at 25–30 fps.
+| Path | Responsibility |
+|---|---|
+| `backend/media/sources.py` | `VideoFileSource` (session time → frame), `LiveCameraSource` (threaded capture, newest frame only) |
+| `backend/media/audio_sync.py` | Offsets between views from their audio; ffmpeg decoding (bundled via `imageio-ffmpeg` on Windows) |
+| `backend/pose/skeleton.py` | COCO-17 / Halpe-26 schemas, `Pose` with named joints, foot point, pixel height |
+| `backend/pose/estimators.py` | YOLO11 and RTMPose estimators, automatic fallback, on-disk `PoseCache` |
+| `backend/drill/features.py` | Facing per camera; angles and centimetre distances |
+| `backend/drill/rules.py` | Positions, checks with précis references, essential checks |
+| `backend/drill/evaluator.py` | Holds, position recognition, scoring, coverage, verdicts |
+| `backend/drill/march.py` | Quick/slow march: pace rate from ankle and arm rhythm, pace length, arm swing |
+| `backend/drill/take.py` | Loading a recorded take: alignment, pose, main-subject tracking |
+| `backend/calibration/` | Floor homography per camera; four-marker rectangle calibration |
+| `backend/tracking/multicam_tracker.py` | Floor-plane multi-camera tracker with persistent IDs and roll call |
+| `backend/squad/engine.py` | Squad pipeline: poses → tracker → per-cadet histories → evaluation |
+| `backend/store/db.py` | SQLite storage, migration of older databases, import from the old app |
+| `desktop/main_window.py`, `desktop/pages/` | The six pages |
+| `desktop/workers.py`, `desktop/squad_worker.py` | Background threads: take evaluation, live single cadet, squad |
+| `desktop/overlay.py`, `widgets.py`, `report.py`, `theme.py`, `settings.py` | Skeleton drawing, shared widgets, PDF, styling, settings |
+| `scripts/` | `evaluate_take.py` (CLI report), `inventory_footage.py`, `compare_camera_layouts.py` |
+| `tests/` | 41 tests, plus a drill-square simulator (`drill_sim.py`): four calibrated cameras, occlusion, detector noise, spectators |
 
-### 2. Tracking 16 cadets with persistent identity
+### Threads in the app
 
-**Single-camera trackers are not enough on their own:**
-
-| Tracker | What it adds | Problem on a drill square |
-|---|---|---|
-| SORT | Kalman filter + box overlap | IDs swap when cadets pass behind each other |
-| DeepSORT / StrongSORT | Appearance re-identification | Every cadet wears the same uniform, so appearance barely helps |
-| ByteTrack / BoT-SORT / OC-SORT | Better use of weak detections, occlusion handling | Still one camera at a time, with its own IDs |
-| TransMOT / MOTR (transformers) | Learned association | Heavy, needs training data like ours, still single-camera |
-
-**What this project does instead** (`backend/tracking/multicam_tracker.py`):
-
-1. Every camera is calibrated once against the floor (four or more marks of known position, giving a homography from pixels to floor centimetres).
-2. Each detected cadet's foot point is projected onto that shared floor. Identity lives in floor coordinates, not in any camera, so all four cameras vote for the same cadet.
-3. Each projection carries its real error shape. A camera measures left-right position precisely but depth poorly, so cameras at different angles correct each other.
-4. Tracks are Kalman filters with optimal (Hungarian/LAPJV) assignment. A cadet hidden from *all* cameras is re-acquired with the **same ID**. While hidden, their predicted position follows the rest of the squad, so if the squad halts, so does the prediction.
-5. **Roll call:** once the squad has fallen in, names are attached by formation slot (`R1-F1` = front rank, right marker). The names then stay with the cadets through every movement.
-
-### 3. Camera layout matters more than anything else
-
-Simulation of a 16-cadet squad (2 ranks of 8, 70 cm interval, 100 cm between ranks) with 15% missed detections and three spectators per camera, standing for 20 s and on quick march with halt for 9 s. Reproduce with `python scripts/compare_camera_layouts.py`.
-
-| Layout | Cameras seeing each cadet | ID switches at 6 px foot error (standing / marching) | at 10 px |
-|---|---|---|---|
-| **Four corners, 4.5 m poles** (recommended) | **min 2, mean 2.2** | **0 / 0–7** | 15–47 / 15–22 |
-| Front, both flanks, back, 3.5 m poles | min 1, mean 1.2 | 6–34 / 19–39 | 81–107 / 54–85 |
-
-Each number is one simulated run (four runs per cell).
-
-**Why front + sides doesn't work for a squad:** from the front, the rear rank stands behind the front rank. From a flank, each rank is a line of people hiding each other, so a flank camera sees only the two end cadets. Most cadets end up visible to only one camera. Corner cameras look *diagonally* between ranks and files, so every cadet is seen at least twice.
-
-**Agreed setup (four corner cameras):**
-- one camera about 5 m out from each corner of the squad area, on a 4.5 m pole or a building wall, aimed at the squad's centre;
-- 1080p or better at 25–30 fps;
-- wired (PoE/RTSP or USB 3), so the four streams can be time-aligned.
-
-### 4. What can and cannot be measured
-
-| Précis requirement | Feasible? | Notes |
-|---|---|---|
-| Arms at sides / behind the back (Savdhan, Vishram) | Yes | Wrist/elbow/shoulder keypoints |
-| Knees braced, body upright, head and chin up | Yes | Multi-view joint angles |
-| Heels together, feet at 30° (Savdhan) | Approximately | Needs a pose model with heel and toe points (RTMPose-WholeBody / Halpe-26), not the 17-point COCO model used so far |
-| 12″ heel / 18″ toe spacing (Vishram) | Yes, ± a few cm | Needs floor calibration (real inches, not pixels) |
-| Salute: hand position, elbow, timing | Yes | |
-| Turns: 90° / 180°, pivot foot, timing | Yes | Shoulder/hip direction on the floor plane over time |
-| Quick march: 30″ pace, 120 paces/min; slow march: 70/min | Yes | Cadence from foot strikes, pace length from floor positions |
-| Squad timing and sync ("ek–do" together) | Yes | Group-level: compare all cadets' movement times |
-| Eyes front / rolling eyes, fist correctly closed, thumb position | **No** | Too small at 5–15 m; would need close-up cameras per cadet |
+Pose estimation and camera capture never run on the window's thread. `TakeWorker` evaluates a recorded take and reports progress. `LiveWorker` and `SquadWorker` read cameras, run pose, update the tracker and re-evaluate the last 6–8 seconds every half second, sending frames and results back through Qt signals. The pose model is loaded once and shared.
 
 ---
 
-## Roadmap
+## Verdicts and how scoring works
+
+Each check scores **100** inside its target and falls linearly to **0** across its tolerance (CLOSE above 50, FAIL below). A check no camera could see is **NO VIEW**, never a guess. Checks a camera cannot judge (fists closed, eyes front) are listed for the **instructor**.
+
+| Verdict | When |
+|---|---|
+| **PASS** | Average ≥ 80, no FAIL, the commanded position was held, and enough was seen (below). |
+| **NEEDS WORK** | Any check FAILs, or the average is below 80. |
+| **WRONG POSITION** | The cadet held a different position from the one commanded (Aaram Se and Vishram look alike and are accepted for each other). |
+| **INCOMPLETE** | Fewer than half of the camera-measurable checks were judged, or an **essential** check was seen by no camera (Savdhan: heels; Vishram/Aaram Se: heel gap and hands; Salute: hand and upper arm; marches: pace rate). This stops a cadet passing on the one or two checks a camera happened to see. |
+| **NOT EVALUABLE** | Nothing could be judged. |
+
+## Design decisions and why
+
+| Decision | Why |
+|---|---|
+| **Identity on the floor, not per camera** | SORT, DeepSORT, ByteTrack and similar give each camera its own IDs and swap them when cadets pass behind each other. Appearance matching barely helps when everyone wears the same uniform. Every camera sees the same floor, so floor position is the reliable identity. |
+| **Four corner cameras, not front/sides/back** | From the front the rear rank hides behind the front rank; from a flank each rank hides itself, so a side camera sees only the two end cadets. In simulation, corner cameras see every cadet at least twice, and identity switches dropped from dozens to none (`scripts/compare_camera_layouts.py`). |
+| **Each measurement carries its error shape** | A camera measures left-right precisely but depth poorly, more so when far and low. Cameras at different angles then correct each other's weak direction. |
+| **Facing read from the pose** | Camera labels cannot be trusted (in one take the "side" phone faced the instructor head-on), and cadets turn. |
+| **Judge held positions** | The précis describes positions; the transition into them is not the position. |
+| **NO VIEW instead of guessing** | The old code gave 100% for the foot angle when toe points were missing. A wrong confident number is worse than an honest gap. |
+| **Units from the cadet's height** | Recorded single-camera footage has no floor calibration. The cadet's height gives about ±10% accuracy, enough to tell 12″ from 5″. Squad mode uses the floor calibration. |
+| **Audio to align views** | Every phone hears the same stamps; this needs no clapperboard and no shared clock. |
+| **Desktop app instead of a browser UI** | One Python program, no Node.js or web server, frames go straight from OpenCV to the screen, it works offline, and it is easy to install on one evaluation PC. |
+
+## Can one PC evaluate a squad of 16 with four cameras?
+
+**Yes, for the standing positions and marching, with an NVIDIA GPU and the four corner cameras.**
+
+- **Compute.** Each time step needs one detector pass per camera and one pose estimate per visible cadet per camera (about 35–64). On an RTX 50-series GPU this is an estimated 10–15 evaluations per second across all four cameras. That's enough, because positions are judged over seconds and a quick-march pace takes 0.5 s. CPU only: about 1–3 per second, enough for standing positions. *These are estimates until benchmarked on the actual PC.*
+- **Tracking.** In simulation (16 cadets, 2 ranks of 8, 15% missed detections, three spectators per camera), the corner layout kept every identity with 0 switches standing and 0–7 during a quick march at 6 px pose error. Front/flanks/back had 6–34 and 19–39.
+- **What cameras can and cannot judge.**
+  - **Can:** arms, knees, posture, heel spacing, salute, turns and pace rate.
+  - **Needs the heel/toe pose model:** foot angle and toe gap.
+  - **Cannot:** eyes, fist and thumb position. They're too small at parade-ground distance.
+
+## Limitations
+
+- **Validated only on correct demonstrations.** All footage so far shows an instructor doing the drill correctly. Faults are caught in tests on synthetic poses, but not yet on real cadets making real mistakes.
+- **Squad mode is tested in simulation only**, until a real squad is recorded with calibrated corner cameras.
+- **Marching is experimental.** A pace rate is reported only when the rhythm is clearly periodic for at least 4 s; otherwise NOT EVALUABLE.
+- **The salute's hand position is not in the précis we have.** Those checks use standard practice and are marked for instructor confirmation.
+- **Vishram and Aaram Se look the same** to a camera (only the upper body relaxes), so one is accepted for the other.
+- **Single-camera measurements depend on the cadet's height** being entered (default 172 cm): ±10%.
+- **Turns** (dahine, bayen, pichhe murh) are not scored yet.
+
+## Status and what is still needed
 
 | Stage | Work | Status |
 |---|---|---|
-| 0 | Footage inventory; ground truth marked by an instructor | Footage received and inventoried; instructor marks still needed |
-| 1 | Foundation: cleanup, tests, deterministic replay, audio alignment of views | **Done** |
-| 2 | Pose layer: YOLO11 and RTMPose with heels/toes, GPU/CPU, cached results | **Done**; benchmark on the RTX 50-series PC pending |
-| 3 | Floor calibration and multi-camera group tracking | **Done**, tested in simulation; needs a real squad recording with four corner cameras |
-| 4 | Rule engine from the précis (Savdhan, Vishram, Aaram Se, Salute) | **Done**; all instructor demonstrations pass |
-| 5 | Movements: quick/slow march | Experimental (pace rate verified on synthetic data; the shared clips cannot validate it). Turns: planned |
-| 6 | Desktop app (PySide6) replacing the Next.js UI | **Done**: Evaluate, Squad, Cadets, History, Calibration, Settings, PDF reports |
-| 7 | Validation against instructor marks | Planned: needs cadets with known faults, marked by the instructor |
+| 0 | Footage inventory; ground truth marked by an instructor | Footage received ([docs/FOOTAGE_INVENTORY.md](docs/FOOTAGE_INVENTORY.md)); instructor marks still needed |
+| 1 | Foundation: tests, deterministic replay, audio alignment | **Done** |
+| 2 | Pose layer: YOLO11 and RTMPose with heels/toes, GPU/CPU | **Done**; benchmark on the RTX 50-series PC pending |
+| 3 | Floor calibration and multi-camera group tracking | **Done**, tested in simulation |
+| 4 | Rules from the précis (Savdhan, Vishram, Aaram Se, Salute), verdicts | **Done**; all demonstrations pass |
+| 5 | Movements | Quick/slow march experimental; turns planned |
+| 6 | Desktop app | **Done** |
+| 7 | Validation against instructor marks | Needs footage of cadets with known faults |
 
-### What is still needed to finish
+To finish, the project needs:
 
-1. **A squad recording**: 6–16 cadets, four phones or cameras at the corners (4.5 m high if possible, landscape, 1080p), all started together with one clap. Calibrate each camera with four markers first (Calibration page).
-2. **Cadets with faults**: so far only correct demonstrations exist. Cadets deliberately making known mistakes, marked by the instructor, show the system catches them and set the tolerances.
-3. **Steady marching from a fixed camera** (≥ 10 s) to validate pace rate.
+1. **A squad recording:** 6–16 cadets, four cameras at the corners (about 4.5 m high, landscape, 1080p), started together with one clap, each calibrated with four markers.
+2. **Cadets making known mistakes**, marked by the instructor, to confirm faults are caught and to tune tolerances.
+3. **At least 10 s of steady marching** from a fixed camera, to validate pace rate.
 4. **Instructor confirmation** of the salute checks marked "standard practice".
-
-### Known problems in the older code (being fixed stage by stage)
-
-- Cross-camera identity in `backend/api.py` picked "the person with the widest shoulders" in each other camera. This is replaced by `backend/tracking`.
-- The 17-point COCO pose model has no heel or toe points. Foot-angle rules were guessing, and gave 100% when toes were missing.
-- Distances were in pixels scaled by spine length. Floor calibration was implemented but switched off.
-- Camera IDs 0–2 were hard-coded (three cameras), and frames weren't time-synchronized.
-- The movement sequences passed score and status in swapped order. **Fixed.**
-- The cadet database (names, photos, PINs) was committed to git. **Removed from tracking**, and PINs still need hashing.
 
 ---
 
-## Setup (developers, any OS)
+## Development
 
-Requires Python 3.11+ (3.13 tested). On Windows prefer `setup_windows.ps1` (above).
-
-**RTX 50-series GPU (Blackwell):** needs NVIDIA driver 570 or newer and a PyTorch build for CUDA 12.8 or newer. On Windows a plain `pip install torch` installs a CPU-only build, so install PyTorch from the CUDA index first:
+Python 3.11+ (3.13 tested). On Windows prefer `setup_windows.ps1`. Elsewhere:
 
 ```bash
 python -m venv backend/venv
@@ -146,7 +198,7 @@ backend/venv/bin/pip install torch torchvision --index-url https://download.pyto
 backend/venv/bin/pip install -r requirements.txt
 ```
 
-Run the app, the tests, or the command-line evaluation:
+Run the app, the tests, a command-line report, or the camera layout comparison:
 
 ```bash
 backend/venv/bin/python -m desktop
@@ -160,31 +212,30 @@ backend/venv/bin/python -m pytest
 backend/venv/bin/python scripts/evaluate_take.py "data/footage/Drill Footages/Dataset" --all
 ```
 
-Compare camera layouts (simulation):
-
 ```bash
 backend/venv/bin/python scripts/compare_camera_layouts.py
 ```
 
-## Repository layout
+On Linux the app needs Qt's system libraries (e.g. `libegl1`, `libxkbcommon0`). Tests run headless with `QT_QPA_PLATFORM=offscreen`.
+
+### Repository layout
 
 ```
-desktop/           desktop app (PySide6): pages, workers, overlay, PDF report
+desktop/        desktop app (PySide6): pages, background workers, overlay, PDF report, logo
 backend/
-  media/           timestamped video/camera sources, audio alignment of views
-  pose/            pose models (YOLO11, RTMPose with feet), named joints, cache
-  drill/           features, précis rules, hold detection, evaluation, marching
-  squad/           squad engine: tracking + per-cadet evaluation
-  tracking/        multi-camera floor tracker (persistent IDs)
-  calibration/     floor homography per camera
-  store/           SQLite: cadets, sessions, results
-  api.py, ...      legacy FastAPI server and modules (to be removed)
-tests/             pytest suite + drill-square simulator
-scripts/           evaluate_take, inventory_footage, compare_camera_layouts; legacy/ one-off rewriters
-docs/              RULES.md, FOOTAGE_INVENTORY.md
-web-ui/            legacy Next.js UI (replaced by desktop/)
+  media/        timestamped video/camera sources, audio alignment
+  pose/         pose models, named joints, cache
+  drill/        features, précis rules, holds, verdicts, marching, take loading
+  calibration/  floor homography per camera
+  tracking/     multi-camera floor tracker
+  squad/        squad engine
+  store/        SQLite storage
+tests/          pytest suite and drill-square simulator
+scripts/        evaluate_take, inventory_footage, compare_camera_layouts
+docs/           RULES.md (every check), FOOTAGE_INVENTORY.md
+setup_windows.ps1, start_app.ps1, requirements.txt
 ```
 
-## Data
+### Data policy
 
-Drill footage and the cadet database are **not** stored in git (`.gitignore` excludes `*.db`, video files and archives). Keep footage on the evaluation machine or a shared drive.
+Footage, the cadet database, model weights and caches are never committed (`.gitignore`). Footage stays on the evaluation PC or a shared drive; `data/` is the local working folder for it.
