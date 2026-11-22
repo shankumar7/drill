@@ -2,7 +2,9 @@
 
 import logging
 import sys
+from pathlib import Path
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from desktop.main_window import MainWindow
@@ -15,6 +17,7 @@ def main() -> int:
     app.setApplicationName("Drill Evaluation")
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
+    app.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "logo.png")))
     window = MainWindow()
     window.show()
     return app.exec()
