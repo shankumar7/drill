@@ -100,7 +100,18 @@ class SquadEngine:
         return [self.cadets[i] for i in sorted(alive)]
 
     def roll_call(self, names_by_slot: dict[str, str], ranks: int, heights: dict[str, float] | None = None) -> dict[str, int]:
-        """Attach names to cadets by formation slot (R1-F1 = front rank, right marker)."""
+        """Attach names to cadets by formation slot (R1-F1 = front rank, right marker).
+
+        Refuses when the number of cadets on the ground differs from the number
+        of names: handing out names in order would then shift every name after
+        an absent cadet onto the wrong person.
+        """
+        present = len(self.tracker.confirmed_tracks)
+        if present != len(names_by_slot):
+            raise ValueError(
+                f"{present} cadets are on the ground but {len(names_by_slot)} names were given. "
+                "Mark absent cadets and make sure every cadet is in view, then call the roll again."
+            )
         self.heights.update(heights or {})
         mapping = self.tracker.assign_roster(names_by_slot, ranks)
         for slot, track_id in mapping.items():

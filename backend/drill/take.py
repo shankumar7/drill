@@ -61,7 +61,12 @@ def _centre(box: np.ndarray) -> np.ndarray:
 
 
 def _dedupe(poses: list[Pose]) -> list[Pose]:
-    """Drop duplicate detections of one person (a box mostly inside a better one)."""
+    """Drop duplicate detections of one person.
+
+    A duplicate is a box mostly inside a better one *with its feet in the same
+    place*. A cadet standing behind another can also appear mostly inside the
+    front cadet's box, but their feet are higher in the image, so they are kept.
+    """
     kept: list[Pose] = []
     for pose in sorted(poses, key=lambda p: -p.score):
         b = pose.bbox
@@ -70,12 +75,36 @@ def _dedupe(poses: list[Pose]) -> list[Pose]:
         for k in kept:
             x1, y1 = max(b[0], k.bbox[0]), max(b[1], k.bbox[1])
             x2, y2 = min(b[2], k.bbox[2]), min(b[3], k.bbox[3])
-            if max(0.0, x2 - x1) * max(0.0, y2 - y1) / area > 0.6:
+            inside = max(0.0, x2 - x1) * max(0.0, y2 - y1) / area > 0.6
+            same_feet = np.linalg.norm(pose.foot_point - k.foot_point) < 0.15 * max(k.bbox[3] - k.bbox[1], 1.0)
+            if inside and same_feet:
                 duplicate = True
                 break
         if not duplicate:
             kept.append(pose)
     return kept
+
+
+def _match_cost(box: np.ndarray, pose: Pose) -> float:
+    """0 = same place; 1 or more = not the same person."""
+    height = max(box[3] - box[1], 1.0)
+    centre_shift = np.linalg.norm(_centre(box) - _centre(pose.bbox)) / height
+    return min(1.0 - _iou(box, pose.bbox), centre_shift / 0.25)
+
+
+def follow_subject(poses: list[Pose], last_bbox: np.ndarray | None) -> Pose | None:
+    """Live mode: the pose continuing the subject seen at ``last_bbox``.
+
+    With no previous subject, the largest (nearest) person is taken. A person
+    walking past is never swapped in while the subject is still visible.
+    """
+    poses = _dedupe(poses)
+    if not poses:
+        return None
+    if last_bbox is None:
+        return max(poses, key=lambda p: p.bbox[3] - p.bbox[1])
+    best = min(poses, key=lambda p: _match_cost(last_bbox, p))
+    return best if _match_cost(last_bbox, best) < 1.0 else None
 
 
 def main_subject(frames: dict[int, list[Pose]]) -> dict[int, Pose]:
@@ -91,9 +120,7 @@ def main_subject(frames: dict[int, list[Pose]]) -> dict[int, Pose]:
                     continue
                 # Same person if the boxes overlap, or the centres are close relative
                 # to body height (arms moving behind the back change the box a lot).
-                height = max(box[3] - box[1], 1.0)
-                centre_shift = np.linalg.norm(_centre(box) - _centre(pose.bbox)) / height
-                cost = min(1.0 - _iou(box, pose.bbox), centre_shift / 0.25)
+                cost = _match_cost(box, pose)
                 if cost < best_cost:
                     best, best_cost = t, cost
             if best is None:

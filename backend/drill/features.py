@@ -136,8 +136,9 @@ def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM) -> dict[str, float]:
 
     if p.has("right_wrist", "right_eye"):
         f["right_wrist_to_eye_cm"] = float(np.linalg.norm(p.xy("right_wrist") - p.xy("right_eye"))) * cm
-    if p.has("right_wrist", "right_shoulder"):
-        f["right_wrist_above_shoulder_cm"] = (p.xy("right_shoulder")[1] - p.xy("right_wrist")[1]) * cm
+    for side in ("left", "right"):
+        if p.has(f"{side}_wrist", f"{side}_shoulder"):
+            f[f"{side}_wrist_above_shoulder_cm"] = (p.xy(f"{side}_shoulder")[1] - p.xy(f"{side}_wrist")[1]) * cm
 
     if p.has("left_heel", "left_big_toe", "right_heel", "right_big_toe") and view == Facing.FRONT:
         lf = p.xy("left_big_toe") - p.xy("left_heel")

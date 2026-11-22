@@ -139,3 +139,37 @@ def test_main_result_prefers_commanded_position():
     obs += [Observation(i / 15, "front", later) for i in range(75, 100)]  # shorter vishram
     results = evaluate(obs, Position.VISHRAM)
     assert main_result(results, Position.VISHRAM).detected == Position.VISHRAM
+
+
+# ---------------------------------------------------------------- loopholes
+
+
+def test_wrong_position_never_passes():
+    [result] = evaluate(hold(front(), profile()), Position.VISHRAM)  # cadet holds Savdhan
+    assert result.detected == Position.SAVDHAN
+    assert result.verdict == "WRONG POSITION" and not result.passed
+
+
+def test_too_few_checks_judged_is_incomplete_not_pass():
+    # only a front camera, and it sees the cadet from the knees up: ankles missing
+    pose = front()
+    for name in ("left_ankle", "right_ankle", "left_knee", "right_knee"):
+        pose.keypoints[pose._index[name], 2] = 0.0
+    obs = [Observation(i / 15, "front", pose) for i in range(30)]
+    [result] = evaluate(obs, Position.SAVDHAN)
+    assert "heels_together" in result.missing_essentials
+    assert result.verdict in ("INCOMPLETE", "NOT EVALUABLE") and not result.passed
+
+
+def test_left_hand_salute_is_caught():
+    pose = front()
+    # mirror the salute onto the left arm: left hand at the left eyebrow
+    cx = 300.0
+    for src, dst in (("right_elbow", "left_elbow"), ("right_wrist", "left_wrist")):
+        x, y = front(salute=True).xy(src)
+        pose.keypoints[pose._index[dst], :2] = (2 * cx - x, y)
+    obs = [Observation(i / 15, "front", pose) for i in range(30)]
+    [result] = evaluate(obs, Position.SALUTE)
+    assert result.detected == Position.SALUTE
+    statuses = {r.rule.id: r.status for r in result.rules}
+    assert statuses["salute_right_hand"] == "fail" and not result.passed

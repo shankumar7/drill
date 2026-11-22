@@ -54,3 +54,18 @@ def test_import_legacy_skips_pins(tmp_path):
     assert cadet.name == "Old Cadet" and cadet.unit == "A Coy" and cadet.photo == b"hello"
     columns = {r[1] for r in store.conn.execute("PRAGMA table_info(cadets)")}
     assert "pin" not in columns
+
+
+def test_old_database_gets_verdict_column(tmp_path):
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(
+        "CREATE TABLE results (id INTEGER PRIMARY KEY, session_id INTEGER, cadet_id INTEGER, position TEXT, score REAL,"
+        " passed INTEGER, hold_start REAL, hold_end REAL, rules_json TEXT, created_at TEXT);"
+        "CREATE TABLE sessions (id INTEGER PRIMARY KEY, started_at TEXT, instructor TEXT, source TEXT, notes TEXT);"
+        "INSERT INTO sessions VALUES (1, '2026-01-01', NULL, 'x', NULL);"
+        "INSERT INTO results VALUES (1, 1, NULL, 'savdhan', 90, 1, 0, 1, '[]', '2026-01-01');"
+    )
+    old.close()
+    store = Store(path)
+    assert store.results()[0]["verdict"] == "PASS"

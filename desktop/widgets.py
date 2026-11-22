@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from desktop.theme import BORDER, MUTED, STATUS_COLOURS, STATUS_LABELS
+from desktop.theme import BORDER, MUTED, STATUS_COLOURS, STATUS_LABELS, VERDICT_COLOURS
 
 
 def to_pixmap(image_bgr: np.ndarray) -> QPixmap:
@@ -75,11 +75,11 @@ class ScoreBadge(QFrame):
         for w in (self.position, self.score, self.verdict, self.detail):
             layout.addWidget(w)
 
-    def set_result(self, title: str, score: float | None, passed: bool, detail: str) -> None:
+    def set_result(self, title: str, score: float | None, verdict: str, detail: str) -> None:
         self.position.setText(title)
         self.score.setText("–" if score is None else f"{score:.0f}")
-        colour = STATUS_COLOURS["pass"] if passed else STATUS_COLOURS["fail"]
-        self.verdict.setText("PASS" if passed else "NEEDS WORK")
+        colour = VERDICT_COLOURS.get(verdict, STATUS_COLOURS["fail"])
+        self.verdict.setText(verdict)
         self.verdict.setStyleSheet(f"font-size: 11pt; font-weight: 700; color: {colour};")
         self.score.setStyleSheet(f"font-size: 34pt; font-weight: 700; color: {colour};")
         self.detail.setText(detail)

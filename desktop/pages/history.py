@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from backend.drill.rules import POSITION_TITLES, Position
 from backend.store.db import Store
-from desktop.theme import STATUS_COLOURS
+from desktop.theme import STATUS_COLOURS, VERDICT_COLOURS
 from desktop.widgets import RuleTable
 
 
@@ -77,13 +77,13 @@ class HistoryPage(QWidget):
                 r["cadet_name"] or "(deleted)",
                 POSITION_TITLES.get(Position(r["position"]), r["position"]),
                 "–" if r["score"] is None else f"{r['score']:.0f}",
-                "PASS" if passed else "NEEDS WORK",
+                r["verdict"],
                 r["source"] or "",
             ]
             for col, text in enumerate(cells):
                 item = QTableWidgetItem(text)
                 if col == 4:
-                    item.setForeground(QColor(STATUS_COLOURS["pass" if passed else "fail"]))
+                    item.setForeground(QColor(VERDICT_COLOURS.get(r["verdict"], STATUS_COLOURS["fail"])))
                 self.table.setItem(i, col, item)
         self.table.resizeColumnsToContents()
         n = len(self.rows)

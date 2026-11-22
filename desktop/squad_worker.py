@@ -89,8 +89,11 @@ class SquadWorker(QThread):
                 if self._roll_call is not None:
                     names, ranks, heights = self._roll_call
                     self._roll_call = None
-                    mapping = self.engine.roll_call(names, ranks, heights)
-                    self.status.emit(f"Roll call: {len(mapping)} cadets named")
+                    try:
+                        mapping = self.engine.roll_call(names, ranks, heights)
+                        self.status.emit(f"Roll call: {len(mapping)} cadets named")
+                    except ValueError as exc:
+                        self.status.emit(f"Roll call refused: {exc}")
                 if now - last_eval >= 0.5:
                     last_eval = now
                     self.engine.evaluate(self.position, self.settings.paces_per_min)
@@ -127,6 +130,7 @@ class SquadWorker(QThread):
                     "position": "" if r is None or r.detected is None else r.detected.value,
                     "score": None if r is None else r.score,
                     "passed": bool(r and r.passed),
+                    "verdict": r.verdict if r else "",
                     "failing": [x.rule.title for x in (r.rules if r else []) if x.status == "fail"],
                 }
             )

@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS results (
     position    TEXT NOT NULL,
     score       REAL,
     passed      INTEGER NOT NULL,
+    verdict     TEXT,               -- PASS / NEEDS WORK / WRONG POSITION / INCOMPLETE / NOT EVALUABLE
     hold_start  REAL,
     hold_end    REAL,
     rules_json  TEXT NOT NULL,      -- per-rule status, value, target, view, ref
@@ -69,6 +70,9 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA)
+        columns = {r[1] for r in self.conn.execute("PRAGMA table_info(results)")}
+        if "verdict" not in columns:  # databases created before verdicts existed
+            self.conn.execute("ALTER TABLE results ADD COLUMN verdict TEXT")
         self.conn.commit()
 
     def close(self) -> None:
@@ -136,10 +140,10 @@ class Store:
             for r in result.rules
         ]
         cur = self.conn.execute(
-            "INSERT INTO results (session_id, cadet_id, position, score, passed, hold_start, hold_end, rules_json, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO results (session_id, cadet_id, position, score, passed, verdict, hold_start, hold_end, rules_json, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
-                session_id, cadet_id, result.position.value, result.score, int(result.passed),
+                session_id, cadet_id, result.position.value, result.score, int(result.passed), result.verdict,
                 result.hold.start, result.hold.end, json.dumps(rules), _now(),
             ),
         )  # fmt: skip
@@ -161,6 +165,7 @@ class Store:
             d = dict(r)
             d["rules"] = json.loads(d.pop("rules_json"))
             d["passed"] = bool(d["passed"])
+            d["verdict"] = d.get("verdict") or ("PASS" if d["passed"] else "NEEDS WORK")
             out.append(d)
         return out
 

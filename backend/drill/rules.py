@@ -143,6 +143,18 @@ HANDS_CLASPED = Rule(
     "LO 1.1.1 para 21-22", "hands_clasped_behind_cm", high=22, tolerance=12, unit="cm", views=(Facing.BACK,),
 )  # fmt: skip
 
+# --- essential checks ------------------------------------------------------------------
+# A verdict needs each group judged by at least one of its checks. Without them a
+# cadet could pass on what one camera happened to see (e.g. arms only, feet unseen).
+ESSENTIAL: dict[str, tuple[tuple[str, ...], ...]] = {
+    "savdhan": (("heels_together",),),
+    "vishram": (("heel_gap_12in",), ("hands_behind_back", "hands_clasped_behind")),
+    "aaram_se": (("heel_gap_12in",), ("hands_behind_back", "hands_clasped_behind")),
+    "salute": (("salute_hand_at_eyebrow",), ("salute_upper_arm_level",)),
+    "tej_chaal": (("cadence",),),
+    "dhire_chaal": (("cadence_slow",),),
+}
+
 # --- positions -----------------------------------------------------------------------
 
 RULES: dict[Position, tuple[Rule, ...]] = {
@@ -158,6 +170,9 @@ RULES: dict[Position, tuple[Rule, ...]] = {
         *VISHRAM_FEET, HANDS_BEHIND, HANDS_CLASPED,
     ),
     Position.SALUTE: (
+        Rule("salute_right_hand", "Salute with the right hand, left arm down", "standard practice",
+             "standard practice (confirm with instructor)", "left_wrist_above_shoulder_cm",
+             high=-20, tolerance=15, unit="cm", views=(Facing.FRONT, Facing.BACK, Facing.PROFILE)),
         Rule("salute_upper_arm_level", "Right upper arm level with the shoulder", "standard practice",
              "standard practice (confirm with instructor)", "right_upper_arm_elevation_deg",
              low=80, high=115, tolerance=20, unit="°", views=FB),

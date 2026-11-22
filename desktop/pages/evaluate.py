@@ -261,7 +261,10 @@ class EvaluatePage(QWidget):
         detail = f"{note}Held {best.hold.start:.1f}–{best.hold.end:.1f} s"
         if n_holds is not None:
             detail += f" ({n_holds} hold{'s' if n_holds != 1 else ''} found)"
-        self.badge.set_result(best.title, best.score, best.passed and not note, detail)
+        if best.verdict == "INCOMPLETE":
+            missing = ", ".join(r.rule.title for r in best.rules if r.rule.id in best.missing_essentials)
+            detail += f". Only {best.coverage:.0%} of the checks could be judged" + (f"; no camera saw: {missing}" if missing else "")
+        self.badge.set_result(best.title, best.score, best.verdict, detail)
         self.rules.set_rules(rule_rows(best))
         self._set_result_actions(True)
 
@@ -389,7 +392,7 @@ class EvaluatePage(QWidget):
         html_text = build_html(
             cadet=cadet.name if cadet else "—", unit=(cadet.unit if cadet and cadet.unit else self.settings.unit) or "—",
             instructor=self.settings.instructor or "—", position=self.result.title, score=self.result.score,
-            passed=self.result.passed, detected=POSITION_TITLES[self.result.detected] if self.result.detected else "—",
+            verdict=self.result.verdict, detected=POSITION_TITLES[self.result.detected] if self.result.detected else "—",
             source=source, rules=rule_rows(self.result), snapshots=dict(self.last_frames),
         )  # fmt: skip
         write_pdf(path, html_text)

@@ -55,6 +55,6 @@ def test_wrong_position_is_flagged(app, tmp_path, monkeypatch):
     # cadet holds Savdhan although Vishram was commanded
     [result] = evaluate(hold(front(), profile()), Position.VISHRAM)
     window.evaluate._show_result(result)
-    assert window.evaluate.badge.verdict.text() == "NEEDS WORK"
+    assert window.evaluate.badge.verdict.text() == "WRONG POSITION"
     assert "commanded" in window.evaluate.badge.detail.text()
     window.close()

@@ -10,7 +10,7 @@ import numpy as np
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMarginsF, QSizeF
 from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter, QTextDocument
 
-from desktop.theme import STATUS_COLOURS, STATUS_LABELS
+from desktop.theme import STATUS_COLOURS, STATUS_LABELS, VERDICT_COLOURS
 from desktop.widgets import to_pixmap
 
 
@@ -26,10 +26,10 @@ def _png_data_uri(image_bgr: np.ndarray, max_w: int = 320) -> str:
 
 
 def build_html(
-    *, cadet: str, unit: str, instructor: str, position: str, score: float | None, passed: bool,
+    *, cadet: str, unit: str, instructor: str, position: str, score: float | None, verdict: str,
     detected: str, source: str, rules: list[dict], snapshots: dict[str, np.ndarray],
 ) -> str:  # fmt: skip
-    colour = STATUS_COLOURS["pass"] if passed else STATUS_COLOURS["fail"]
+    colour = VERDICT_COLOURS.get(verdict, STATUS_COLOURS["fail"])
     rows = []
     for r in rules:
         value = "" if r.get("value") is None else f"{r['value']:.0f} {r.get('unit', '')}"
@@ -53,7 +53,7 @@ def build_html(
 <tr><td><b>Position</b></td><td>{html.escape(position)}</td><td></td><td><b>Instructor</b></td><td>{html.escape(instructor)}</td></tr>
 <tr><td><b>Recognised as</b></td><td>{html.escape(detected)}</td><td></td><td><b>Source</b></td><td>{html.escape(source)}</td></tr>
 </table>
-<p style="font-size:20pt;font-weight:bold;color:{colour};margin:6px 0">Score {score_txt} — {"PASS" if passed else "NEEDS WORK"}</p>
+<p style="font-size:20pt;font-weight:bold;color:{colour};margin:6px 0">Score {score_txt} — {verdict}</p>
 <table><tr>{pics}</tr></table>
 <table border="1" cellspacing="0" cellpadding="5" width="100%" style="border-collapse:collapse;border-color:#ccc">
 <tr style="background:#e8e1cf"><th>Result</th><th>Check</th><th>Measured</th><th>Target</th><th>Camera</th><th>Précis</th></tr>

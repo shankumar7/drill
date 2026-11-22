@@ -215,5 +215,5 @@ def evaluate_march(
             status = "pass" if score >= 100 else "marginal" if score >= 50 else "fail"
             results.append(RuleResult(rule, status, round(score, 1), value, chosen.value, len(by_view[chosen])))
         detected = movement if values.get("cadence_per_min") else None
-        out.append(PositionResult(movement, segment, detected, results))
+        out.append(PositionResult(movement, segment, detected, results, commanded=movement))
     return out

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from backend.drill.features import DEFAULT_HEIGHT_CM, Facing, compute, facing
-from backend.drill.rules import POSITION_TITLES, RULES, Position, Rule
+from backend.drill.rules import ESSENTIAL, POSITION_TITLES, RULES, Position, Rule
 from backend.pose.skeleton import Pose
 
 MIN_FRAMES_PER_RULE = 4
@@ -60,12 +60,27 @@ class Hold:
         return self.end - self.start
 
 
+PASS_MARK = 80.0
+# A verdict needs at least this share of the camera-measurable checks to have
+# been judged; otherwise a cadet could "pass" on the one or two checks a
+# camera happened to see.
+MIN_COVERAGE = 0.5
+
+
+def compatible(commanded: Position | None, detected: Position | None) -> bool:
+    """Did the cadet hold the commanded position? (Aaram Se looks like Vishram.)"""
+    if commanded is None or detected is None or commanded == detected:
+        return True
+    return commanded == Position.AARAM_SE and detected == Position.VISHRAM
+
+
 @dataclass
 class PositionResult:
-    position: Position
+    position: Position  # the rules applied (the commanded position, if any)
     hold: Hold
     detected: Position | None  # what the cadet appeared to be doing
     rules: list[RuleResult]
+    commanded: Position | None = None
 
     @property
     def title(self) -> str:
@@ -77,8 +92,39 @@ class PositionResult:
         return float(np.mean(scores)) if scores else None
 
     @property
+    def coverage(self) -> float:
+        """Share of camera-measurable checks that were actually judged."""
+        measurable = [r for r in self.rules if r.status != "not_measurable"]
+        if not measurable:
+            return 0.0
+        return sum(r.score is not None for r in measurable) / len(measurable)
+
+    @property
+    def missing_essentials(self) -> list[str]:
+        """Essential checks (by id) that no camera could judge."""
+        judged = {r.rule.id for r in self.rules if r.score is not None}
+        return [group[0] for group in ESSENTIAL.get(self.position.value, ()) if not judged & set(group)]
+
+    @property
+    def wrong_position(self) -> bool:
+        return not compatible(self.commanded, self.detected)
+
+    @property
+    def verdict(self) -> str:
+        """PASS, NEEDS WORK, WRONG POSITION, INCOMPLETE or NOT EVALUABLE."""
+        if self.score is None:
+            return "NOT EVALUABLE"
+        if self.wrong_position:
+            return "WRONG POSITION"
+        if any(r.status == "fail" for r in self.rules) or self.score < PASS_MARK:
+            return "NEEDS WORK"
+        if self.coverage < MIN_COVERAGE or self.missing_essentials:
+            return "INCOMPLETE"
+        return "PASS"
+
+    @property
     def passed(self) -> bool:
-        return self.score is not None and self.score >= 80 and not any(r.status == "fail" for r in self.rules)
+        return self.verdict == "PASS"
 
 
 # --------------------------------------------------------------------------- holds
@@ -176,9 +222,12 @@ def _median_any(values, name: str) -> float | None:
 
 def recognise(values) -> Position | None:
     """Which position a hold looks like (Aaram Se looks like Vishram)."""
-    above = _median_any(values, "right_wrist_above_shoulder_cm")
-    if above is not None and above > 0:
-        return Position.SALUTE
+    # A salute with either hand is recognised as a salute; the "right hand"
+    # check then fails a left-hand salute instead of it passing as Savdhan.
+    for side in ("right", "left"):
+        above = _median_any(values, f"{side}_wrist_above_shoulder_cm")
+        if above is not None and above > 0:
+            return Position.SALUTE
     behind = _median_any(values, "wrists_behind_hip_cm")
     gap = _median_any(values, "ankle_gap_cm")
     if gap is not None and gap > 22:
@@ -240,6 +289,7 @@ def evaluate(
             continue
         result = evaluate_hold(hold, target, height_cm, values)
         result.detected = detected
+        result.commanded = expected
         out.append(result)
     return out
 
@@ -254,10 +304,5 @@ def main_result(results: list[PositionResult], expected: Position | None) -> Pos
     """
     if not results:
         return None
-    def looks_right(r: PositionResult) -> bool:
-        if r.position == expected and r.position.value.endswith("chaal"):
-            return True
-        want = Position.VISHRAM if expected == Position.AARAM_SE else expected
-        return r.detected == want
-    matching = [r for r in results if expected is None or looks_right(r)]
+    matching = [r for r in results if expected is None or (r.detected is not None and compatible(expected, r.detected))]
     return max(matching or results, key=lambda r: r.hold.duration)

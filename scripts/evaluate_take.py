@@ -37,7 +37,7 @@ def report(take_dir: Path, estimator, cache, position: Position | None, height: 
         print(f"  WARNING: commanded {expected.value}, but the cadet appears to be in {detected}")
     print(
         f"  {best.title}: hold {best.hold.start:.1f}-{best.hold.end:.1f}s, looks like {detected}, "
-        f"score {'–' if best.score is None else f'{best.score:.0f}'} -> {'NOT EVALUABLE' if best.score is None else 'PASS' if best.passed else 'NEEDS WORK'}"
+        f"score {'–' if best.score is None else f'{best.score:.0f}'} -> {best.verdict}"
     )
     for r in best.rules:
         print(f"    [{ICON[r.status]}] {r.rule.title:42} {r.message}  ({r.rule.ref})")

@@ -76,3 +76,28 @@ def test_floor_calibration_from_four_clicks():
 
     with pytest.raises(ValueError):
         calibrate_rectangle("cam0", [[0, 0], [1, 1], [2, 2], [3, 3]], 600, 400)
+
+
+def test_roll_call_refuses_when_a_cadet_is_missing():
+    import pytest
+
+    rng = np.random.default_rng(1)
+    cams = corner_cameras()
+    engine = SquadEngine({f"cam{c.camera_id}": c.calibrate(rng) for c in cams})
+    simulate(engine, cams, 2.0, rng)
+    fifteen = {f"R{r}-F{f}": f"Cadet {r}{f}" for r in (1, 2) for f in range(1, 9)}
+    fifteen.pop("R2-F8")
+    with pytest.raises(ValueError, match="16 cadets"):
+        engine.roll_call(fifteen, ranks=2)
+    assert not any(c.name for c in engine.cadets.values())
+
+
+def test_cadet_behind_another_is_not_dropped_as_duplicate():
+    from backend.drill.take import _dedupe
+
+    front_cadet = pose_at("front", np.array([500.0, 800.0]), 400.0)
+    behind = pose_at("front", np.array([505.0, 700.0]), 330.0)  # same file, one rank back: feet higher
+    duplicate = pose_at("front", np.array([502.0, 801.0]), 300.0)  # partial box, same feet
+    duplicate.score = 0.5
+    kept = _dedupe([front_cadet, behind, duplicate])
+    assert len(kept) == 2 and all(k is not duplicate for k in kept)

@@ -25,6 +25,7 @@ RULE_JOINTS: dict[str, tuple[str, ...]] = {
     "shoulders_level": ("left_shoulder", "right_shoulder"),
     "hands_behind_back": ("left_wrist", "right_wrist"),
     "hands_clasped_behind": ("left_wrist", "right_wrist"),
+    "salute_right_hand": ("left_wrist", "left_elbow"),
     "salute_upper_arm_level": ("right_elbow", "right_shoulder"),
     "salute_hand_at_eyebrow": ("right_wrist",),
     "salute_forearm_angle": ("right_wrist", "right_elbow"),

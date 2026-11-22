@@ -15,7 +15,7 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 
 from backend.drill.evaluator import Observation, evaluate, main_result
-from backend.drill.take import load_take, main_subject
+from backend.drill.take import follow_subject, load_take
 from backend.media.sources import LiveCameraSource
 from backend.pose.estimators import PoseCache, create_estimator
 from desktop.settings import Settings, data_dir
@@ -115,14 +115,19 @@ class LiveWorker(QThread):
             self.status.emit(f"Live: {', '.join(sources)}")
             history: deque[Observation] = deque()
             last_eval = 0.0
+            last_box: dict[str, tuple[float, object]] = {}  # view -> (time seen, bbox)
             while not self._stop.is_set():
                 shown = {}
                 for view, src in sources.items():
                     frame = src.latest()
                     if frame is None:
                         continue
-                    subject = main_subject({0: estimator(frame.image)}).get(0)
+                    seen = last_box.get(view)
+                    # follow the same cadet; re-pick only after 1 s out of view
+                    previous = seen[1] if seen and frame.timestamp - seen[0] < 1.0 else None
+                    subject = follow_subject(estimator(frame.image), previous)
                     if subject is not None:
+                        last_box[view] = (frame.timestamp, subject.bbox)
                         history.append(Observation(frame.timestamp, view, subject))
                     shown[view] = (frame.image, subject)
                 if shown:

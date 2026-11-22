@@ -8,6 +8,10 @@ import cv2
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QDialog,
+    QDialogButtonBox,
+    QListWidget,
+    QListWidgetItem,
     QComboBox,
     QFileDialog,
     QGridLayout,
@@ -31,7 +35,7 @@ from desktop import overlay
 from desktop.pages.calibration import calibration_dir
 from desktop.settings import Settings
 from desktop.squad_worker import SquadWorker
-from desktop.theme import STATUS_COLOURS
+from desktop.theme import STATUS_COLOURS, VERDICT_COLOURS
 from desktop.widgets import CameraTile
 
 
@@ -85,11 +89,11 @@ class SquadPage(QWidget):
         self.grid = QGridLayout(grid_host)
         self.grid.setSpacing(8)
         split.addWidget(grid_host)
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(["Slot", "Cadet", "Cams", "Position", "Score", "Needs work on"])
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels(["Slot", "Cadet", "Cams", "Position", "Score", "Result", "Needs work on"])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
         split.addWidget(self.table)
         split.setSizes([800, 600])
         root.addWidget(split, 1)
@@ -133,6 +137,27 @@ class SquadPage(QWidget):
         for i, c in enumerate(cams):
             self.grid.addWidget(self.tiles[c], i // 2, i % 2)
 
+    def _present_cadets(self, cadets):
+        """Ask which roster cadets are on parade (absent cadets would shift every name)."""
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Roll call: who is on parade?")
+        layout = QVBoxLayout(dlg)
+        layout.addWidget(QLabel("Untick absent cadets. The rest fall in in this order, front rank first, from the right marker."))
+        lst = QListWidget()
+        for c in cadets:
+            item = QListWidgetItem(c.name + (f"  ({c.number})" if c.number else ""))
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked)
+            lst.addItem(item)
+        layout.addWidget(lst)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        layout.addWidget(buttons)
+        if not dlg.exec():
+            return None
+        return [c for i, c in enumerate(cadets) if lst.item(i).checkState() == Qt.CheckState.Checked]
+
     def _roll_call(self) -> None:
         if self.worker is None:
             return
@@ -140,15 +165,18 @@ class SquadPage(QWidget):
         if not cadets:
             QMessageBox.information(self, "Roll call", "Add the cadets on the Cadets page first.")
             return
+        present = self._present_cadets(cadets)
+        if not present:
+            return
         ranks = self.ranks.value()
-        per_rank = -(-len(cadets) // ranks)
+        per_rank = -(-len(present) // ranks)
         names, order = {}, []
-        for i, c in enumerate(cadets):
+        for i, c in enumerate(present):
             slot = f"R{i // per_rank + 1}-F{i % per_rank + 1}"
             names[slot] = c.name
             order.append(f"{slot}: {c.name}")
-        self.worker.request_roll_call(names, ranks, {c.name: c.height_cm for c in cadets})
-        self.status.setText("Roll call requested. Fall-in order: " + ", ".join(order))
+        self.worker.request_roll_call(names, ranks, {c.name: c.height_cm for c in present})
+        self.status.setText(f"Roll call requested for {len(present)} cadets. Fall-in order: " + ", ".join(order))
 
     def _on_frames(self, frames: dict) -> None:
         colours = {"pass": overlay.GOOD, "fail": overlay.BAD, None: (200, 200, 200)}
@@ -167,11 +195,11 @@ class SquadPage(QWidget):
         self.table.setRowCount(len(rows))
         for i, r in enumerate(rows):
             score = "–" if r["score"] is None else f"{r['score']:.0f}"
-            cells = [r["slot"], r["name"] or f"#{r['id']}", str(r["cameras"]), r["position"], score, ", ".join(r["failing"])]
+            cells = [r["slot"], r["name"] or f"#{r['id']}", str(r["cameras"]), r["position"], score, r.get("verdict", ""), ", ".join(r["failing"])]
             for col, text in enumerate(cells):
                 item = QTableWidgetItem(text)
-                if col == 4 and r["score"] is not None:
-                    item.setForeground(QColor(STATUS_COLOURS["pass" if r["passed"] else "fail"]))
+                if col in (4, 5) and r.get("verdict"):
+                    item.setForeground(QColor(VERDICT_COLOURS.get(r["verdict"], STATUS_COLOURS["fail"])))
                 self.table.setItem(i, col, item)
         self.table.resizeColumnsToContents()
 

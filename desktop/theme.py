@@ -15,6 +15,13 @@ STATUS_COLOURS = {
     "not_evaluable": "#8a8f84",
     "not_measurable": "#5c6bc0",
 }
+VERDICT_COLOURS = {
+    "PASS": "#2e7d32",
+    "NEEDS WORK": "#c62828",
+    "WRONG POSITION": "#c62828",
+    "INCOMPLETE": "#b7791f",
+    "NOT EVALUABLE": "#8a8f84",
+}
 STATUS_LABELS = {
     "pass": "PASS",
     "marginal": "CLOSE",
