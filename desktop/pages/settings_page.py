@@ -85,6 +85,9 @@ class SettingsPage(QWidget):
 
         save = QPushButton("Save settings")
         save.setObjectName("Primary")
+        save.setMaximumWidth(220)
+        for group in (general, model):
+            group.setMaximumWidth(900)
         save.clicked.connect(self._save)
         root.addWidget(save)
         where = QLabel(f"Data folder: {data_dir()}")

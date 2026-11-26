@@ -61,12 +61,22 @@ def _centre(box: np.ndarray) -> np.ndarray:
     return np.array([(box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0])
 
 
+def _same_joints(a: Pose, b: Pose) -> bool:
+    """True when two detections put their shared confident joints in the same places."""
+    both = (a.keypoints[:, 2] > 0.3) & (b.keypoints[:, 2] > 0.3)
+    if both.sum() < 3:
+        return True  # too little to tell apart: treat a box inside a box as a duplicate
+    gap = np.median(np.linalg.norm(a.keypoints[both, :2] - b.keypoints[both, :2], axis=1))
+    return gap < 0.15 * max(b.bbox[3] - b.bbox[1], 1.0)
+
+
 def _dedupe(poses: list[Pose]) -> list[Pose]:
     """Drop duplicate detections of one person.
 
-    A duplicate is a box mostly inside a better one *with its feet in the same
-    place*. A cadet standing behind another can also appear mostly inside the
-    front cadet's box, but their feet are higher in the image, so they are kept.
+    A duplicate is a box mostly inside a better one *whose joints coincide with
+    it* (the model sometimes adds a partial upper-body box for the same person).
+    A cadet standing behind another can also appear mostly inside the front
+    cadet's box, but their joints are elsewhere, so they are kept.
     """
     kept: list[Pose] = []
     for pose in sorted(poses, key=lambda p: -p.score):
@@ -77,8 +87,7 @@ def _dedupe(poses: list[Pose]) -> list[Pose]:
             x1, y1 = max(b[0], k.bbox[0]), max(b[1], k.bbox[1])
             x2, y2 = min(b[2], k.bbox[2]), min(b[3], k.bbox[3])
             inside = max(0.0, x2 - x1) * max(0.0, y2 - y1) / area > 0.6
-            same_feet = np.linalg.norm(pose.foot_point - k.foot_point) < 0.15 * max(k.bbox[3] - k.bbox[1], 1.0)
-            if inside and same_feet:
+            if inside and _same_joints(pose, k):
                 duplicate = True
                 break
         if not duplicate:

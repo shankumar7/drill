@@ -97,7 +97,10 @@ def test_cadet_behind_another_is_not_dropped_as_duplicate():
 
     front_cadet = pose_at("front", np.array([500.0, 800.0]), 400.0)
     behind = pose_at("front", np.array([505.0, 700.0]), 330.0)  # same file, one rank back: feet higher
-    duplicate = pose_at("front", np.array([502.0, 801.0]), 300.0)  # partial box, same feet
-    duplicate.score = 0.5
+    # the model's partial upper-body box for the front cadet: same joints, smaller box
+    from backend.pose.skeleton import Pose
+
+    b = front_cadet.bbox
+    duplicate = Pose(front_cadet.keypoints.copy(), "coco17", np.array([b[0], b[1], b[2], b[1] + 0.6 * (b[3] - b[1])]), 0.5)
     kept = _dedupe([front_cadet, behind, duplicate])
     assert len(kept) == 2 and all(k is not duplicate for k in kept)

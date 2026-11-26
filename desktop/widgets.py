@@ -103,9 +103,11 @@ class RuleTable(QTableWidget):
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setWordWrap(True)
         self.setTextElideMode(Qt.TextElideMode.ElideNone)
+        # re-measure row heights whenever a column changes width, so wrapped text is never cut off
+        self.horizontalHeader().sectionResized.connect(lambda *_: self.resizeRowsToContents())
         header = self.horizontalHeader()
         header.setMinimumSectionSize(40)
-        for col, width in ((0, 92), (2, 74), (3, 86), (4, 64), (5, 92)):
+        for col, width in ((0, 84), (2, 68), (3, 78), (4, 58), (5, 82)):
             header.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
             self.setColumnWidth(col, width)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
