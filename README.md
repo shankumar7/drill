@@ -12,7 +12,7 @@ A desktop application that evaluates **foot drill** against the drill précis (*
 ## Contents
 
 1. [Quick start](#quick-start-windows-evaluation-pc)
-2. [Using the app](#using-the-app)
+2. [Using the app](#using-the-app) · [Cameras and switching roles](#cameras-and-switching-roles) · [Keyboard shortcuts](#keyboard-shortcuts) · [Demo script](#presentation-demo-script)
 3. [How it works: architecture](#how-it-works-architecture)
 4. [Verdicts and how scoring works](#verdicts-and-how-scoring-works)
 5. [Design decisions and why](#design-decisions-and-why)
@@ -33,14 +33,53 @@ The first evaluation downloads the pose model (internet needed once). App data (
 
 ## Using the app
 
+The app opens on the **Dashboard**. The sidebar (with the project logo) switches between eight pages; the footer shows whether the GPU is in use.
+
 | Page | What it does |
 |---|---|
-| **Evaluate** | One cadet. Open a recorded take (a folder with `front.mp4`, `side.mp4`, `back.mp4`, any subset) or use live cameras; choose the commanded position and the cadet; press *Evaluate*. You get the camera views lined up in time with the skeleton drawn (body parts of failing checks in red/orange), replay with *Jump to hold*, the score and verdict, and every check with measured value, target, camera and précis paragraph. *Save to cadet record*, *Export PDF*. |
-| **Squad** | All cadets at once with the calibrated cameras, live or from a recorded folder (one video per camera, named like the camera). Fall the squad in and press *Roll call*: tick who is on parade, and names are given in that order, front rank first from the right marker. The table shows every cadet's slot, cameras seeing them, position, score, verdict and what needs work. |
+| **Dashboard** | Start page: cadets on the roster, evaluations saved, pass rate, evaluations this week, the latest results, and system status (GPU or CPU, pose model, which cameras are assigned and floor-calibrated). Quick buttons to *Evaluate a cadet*, *Squad mode* and *Set up cameras*. |
+| **Evaluate** | One cadet. Open a recorded take (a folder with `front.mp4`, `side.mp4`, `back.mp4`, any subset), or pick one from **Recent takes**, or switch the source to live cameras; choose the commanded position and the cadet; press *Evaluate*. You get the camera views lined up in time with the skeleton drawn (body parts of failing checks in red/orange), replay with *Jump to hold*, the score and verdict, and every check with measured value, target, camera and précis paragraph. *Save to cadet record*, *Export PDF*. |
+| **Squad** | All cadets at once with the calibrated cameras, live or from a recorded folder (one video per camera, named after its role, e.g. `front.mp4`). Fall the squad in and press *Roll call*: tick who is on parade, and names are given in that order, front rank first from the right marker. Each cadet is labelled on the video; the table shows slot, cameras seeing them (or *out of view*), position, score, verdict and what needs work. |
 | **Cadets** | Roster: name, number, unit, **height** (height sets the measurement scale for single-camera footage). Can import names and photos from the old app's `cadets.db` (PINs are not imported). |
-| **History** | Saved results per cadet, with every check. |
+| **History** | Saved results per cadet, every check of a selected result, a **score-over-time chart** (green = pass, red = not passed, dashed line = pass mark 80), and **Export CSV** with every check's result (opens in Excel). |
+| **Cameras** | Which camera is front, side, back or corner, with live previews. See below. |
 | **Calibration** | Once after mounting the cameras: put four markers at the corners of a measured rectangle on the parade ground, then click them in each camera's image (front-right, front-left, rear-left, rear-right). |
-| **Settings** | Instructor and unit; quick-march standard (unit 120, recruits 135, rifle units 140, NCC boys 116, NCC girls 110 paces/min); pose model; GPU or CPU; live camera devices (USB index such as `0`, or an `rtsp://` URL). |
+| **Settings** | Instructor and unit; default cadet height; quick-march standard (unit 120, recruits 135, rifle units 140, NCC boys 116, NCC girls 110 paces/min); pose model; GPU or CPU. |
+
+### Cameras and switching roles
+
+The **Cameras** page decides which physical camera plays which role.
+
+- **Find cameras:** *Detect USB cameras* finds every connected USB camera and shows a live preview of each. Network cameras and phones are added by URL (`rtsp://…`, or an IP-webcam app's `http://phone-ip:8080/video`).
+- **Assign or switch roles:** each camera card has a *Role* dropdown (Front / Side / Back / Corner / Not used), and the role is written in large letters on its preview. **Giving a camera a role another camera already has swaps them**: set the side camera to *Front* and the old front camera becomes *Side* automatically. Press *Save camera roles*. A camera can never hold two roles.
+- **Rotate / mirror:** for a camera mounted on its side, a phone filming in portrait, or a mirrored webcam. This applies everywhere: live evaluation, squad mode and calibration.
+- **Demo camera:** a video file can be added as a camera. It plays at real speed in a loop, so live mode can be shown without any camera attached.
+
+Roles are labels for people. The measurements never depend on them, because which way a cadet faces is read from the pose itself. Squad-mode calibration files are saved per role (`front.yaml`, …), so after physically moving a camera, recalibrate that role.
+
+### Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| Ctrl+1 … Ctrl+8 | Dashboard, Evaluate, Squad, Cadets, History, Cameras, Calibration, Settings |
+| Space | Play / pause the replay (Evaluate) |
+| Ctrl+O | Open a take folder |
+| Ctrl+E | Evaluate |
+| Ctrl+S | Save the result to the cadet's record |
+| Ctrl+P | Export the PDF report |
+
+### Presentation demo script
+
+About ten minutes, using the shared footage in `data/footage` (any take folder works):
+
+1. **Dashboard:** the project at a glance, and whether the GPU is in use.
+2. **Cadets:** add two or three cadets with their heights.
+3. **Evaluate → Vishram/take_1:** press *Evaluate* (Ctrl+E). The three phone videos are lined up on their audio; walk through the skeletons, the 12-inch heel gap measured as 32 cm, the précis references, PASS. *Jump to hold*, then Space to replay.
+4. **Wrong position:** open *Samne_Salute/take_2* but command *Vishram*: the verdict is **WRONG POSITION**. A cadet cannot pass by doing a different drill.
+5. **Save and PDF:** save to a cadet's record (Ctrl+S), export the PDF (Ctrl+P).
+6. **History:** the score chart and CSV export.
+7. **Cameras:** add `front.mp4` and `back.mp4` from a take as *video cameras*, swap front and back with one dropdown, save. Switch Evaluate to *Live cameras* and press *Start live* to show live evaluation.
+8. **Squad mode:** explain the four-corner layout and persistent identities (README section *Can one PC evaluate a squad of 16?*, and `scripts/compare_camera_layouts.py`).
 
 From the command line, `python scripts/evaluate_take.py <take folder>` prints the same report without the app.
 
@@ -77,7 +116,7 @@ flowchart LR
 2. **Audio alignment** (`backend/media/audio_sync.py`). Phones started by hand begin at different moments, but they all hear the same stamps and words of command. The onset envelopes of their audio are cross-correlated to find each view's offset. A view whose sound is too unclear is reported as "not aligned" rather than silently assumed in sync.
 3. **Pose estimation** (`backend/pose/`). One interface for two models: **RTMPose body-with-feet** (26 points including heels and toes, needed for the 30° foot angle and toe gap) when it can be downloaded, otherwise **YOLO11-pose** (17 points). Rules ask for joints by name, so they work with either. Results for recorded videos are cached on disk.
 4. **Who is who.**
-   - **Single cadet** (`backend/drill/take.py`): every person is tracked within each view, and the dominant one (in view longest, nearest) is the cadet. Bystanders appear *at the same time* as the cadet and are never merged; pieces of the cadet's track split by a moved hand-held camera are joined. Duplicate detections of one person (a box inside another *with the feet in the same place*) are dropped.
+   - **Single cadet** (`backend/drill/take.py`): every person is tracked within each view, and the dominant one (in view longest, nearest) is the cadet. Bystanders appear *at the same time* as the cadet and are never merged; pieces of the cadet's track split by a moved hand-held camera are joined. Duplicate detections of one person (a box inside a better one *whose joints coincide with it*) are dropped; a cadet standing behind another has different joints and is kept. In live mode the same cadet is followed from frame to frame, so a passer-by is never swapped in.
    - **Squad** (`backend/tracking/`, `backend/squad/`): each camera is calibrated to the floor (a homography from pixels to centimetres). Each detected cadet's foot point is projected onto that shared floor, and all cameras vote for the same physical position. Identity lives on the floor, not in a camera: Kalman filters with optimal assignment keep **one ID per cadet**, a cadet hidden from every camera is re-acquired with the same ID, and while hidden their predicted position follows the rest of the squad. Roll call attaches names by formation slot.
 5. **Hold detection** (`backend/drill/evaluator.py`). Positions are judged while *held*, not while moving into them. Movement is measured between poses 0.2 s apart, after averaging over five frames (model jitter is not movement), using the 85th percentile of joint movement (raising one arm into a salute moves only a few joints). The median over all cameras decides, so one shaky view cannot break a hold.
 6. **Features** (`backend/drill/features.py`). For every pose: which way the cadet faces *this camera* (front, back or profile, read from the pose, not the camera label: a cadet who turns is still measured correctly), then angles (knees, elbows, upper arm, trunk lean, shoulder tilt) and distances in centimetres (heel gap, arm to trouser seam, hands behind the back). Pixels become centimetres through the cadet's height, or exactly through the floor calibration in squad mode.
@@ -88,7 +127,8 @@ flowchart LR
 
 | Path | Responsibility |
 |---|---|
-| `backend/media/sources.py` | `VideoFileSource` (session time → frame), `LiveCameraSource` (threaded capture, newest frame only) |
+| `backend/media/sources.py` | `VideoFileSource` (session time → frame), `LiveCameraSource` (threaded capture, newest frame only, rotation/mirror, video files as looping demo cameras) |
+| `backend/media/cameras.py` | Camera roles, USB detection, device parsing, rotation/mirroring, role validation |
 | `backend/media/audio_sync.py` | Offsets between views from their audio; ffmpeg decoding (bundled via `imageio-ffmpeg` on Windows) |
 | `backend/pose/skeleton.py` | COCO-17 / Halpe-26 schemas, `Pose` with named joints, foot point, pixel height |
 | `backend/pose/estimators.py` | YOLO11 and RTMPose estimators, automatic fallback, on-disk `PoseCache` |
@@ -101,11 +141,12 @@ flowchart LR
 | `backend/tracking/multicam_tracker.py` | Floor-plane multi-camera tracker with persistent IDs and roll call |
 | `backend/squad/engine.py` | Squad pipeline: poses → tracker → per-cadet histories → evaluation |
 | `backend/store/db.py` | SQLite storage, migration of older databases, import from the old app |
-| `desktop/main_window.py`, `desktop/pages/` | The six pages |
+| `desktop/main_window.py` | Sidebar, navigation, shortcuts, GPU status |
+| `desktop/pages/` | Dashboard, Evaluate, Squad, Cadets, History (chart, CSV), Cameras (roles, previews), Calibration, Settings |
 | `desktop/workers.py`, `desktop/squad_worker.py` | Background threads: take evaluation, live single cadet, squad |
 | `desktop/overlay.py`, `widgets.py`, `report.py`, `theme.py`, `settings.py` | Skeleton drawing, shared widgets, PDF, styling, settings |
 | `scripts/` | `evaluate_take.py` (CLI report), `inventory_footage.py`, `compare_camera_layouts.py` |
-| `tests/` | 41 tests, plus a drill-square simulator (`drill_sim.py`): four calibrated cameras, occlusion, detector noise, spectators |
+| `tests/` | 46 tests, plus a drill-square simulator (`drill_sim.py`): four calibrated cameras, occlusion, detector noise, spectators |
 
 ### Threads in the app
 
@@ -181,6 +222,16 @@ To finish, the project needs:
 4. **Instructor confirmation** of the salute checks marked "standard practice".
 
 ---
+
+## Changes in this version
+
+- **Cameras page:** detect cameras, live previews, assign or **swap** front/side/back/corner roles, rotation and mirroring, video files as demo cameras.
+- **Dashboard** start page with figures, recent results and system status; redesigned sidebar with the logo, page icons, shortcuts and GPU status.
+- **History:** score-over-time chart and CSV export. **Evaluate:** recent takes, keyboard shortcuts.
+- **Stricter verdicts:** WRONG POSITION when the cadet held a different position; INCOMPLETE when too little or an essential check was seen; a left-hand salute is caught.
+- **Squad:** roll call asks who is on parade and refuses a mismatched count; dropped tracks leave the table and unseen cadets show as *out of view*; readable labels.
+- **Fixes:** duplicate detections recognised by coinciding joints (keeps the cadet behind another); live mode follows one cadet; live PDF snapshots; replay stops when going live; cadet edits validated; unaligned views reported.
+- **Repository:** legacy web UI, FastAPI server and unused modules removed.
 
 ## Development
 
