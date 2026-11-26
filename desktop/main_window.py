@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
@@ -16,11 +20,25 @@ from PySide6.QtWidgets import (
 from backend.store.db import Store
 from desktop.pages.cadets import CadetsPage
 from desktop.pages.calibration import CalibrationPage
+from desktop.pages.cameras import CamerasPage
+from desktop.pages.dashboard import LOGO, DashboardPage, gpu_name
 from desktop.pages.evaluate import EvaluatePage
 from desktop.pages.history import HistoryPage
 from desktop.pages.settings_page import SettingsPage
 from desktop.pages.squad import SquadPage
 from desktop.settings import Settings, data_dir
+
+# name, sidebar label (with icon), keyboard shortcut
+PAGES = (
+    ("dashboard", "⌂   Dashboard", "Ctrl+1"),
+    ("evaluate", "◎   Evaluate", "Ctrl+2"),
+    ("squad", "▦   Squad", "Ctrl+3"),
+    ("cadets", "☰   Cadets", "Ctrl+4"),
+    ("history", "↗   History", "Ctrl+5"),
+    ("cameras", "◉   Cameras", "Ctrl+6"),
+    ("calibration", "⌖   Calibration", "Ctrl+7"),
+    ("settings", "⚙   Settings", "Ctrl+8"),
+)
 
 
 class MainWindow(QMainWindow):
@@ -28,8 +46,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = settings or Settings.load()
         self.store = store or Store(data_dir() / "drill.db")
-        self.setWindowTitle("Drill Evaluation")
-        self.resize(1400, 860)
+        self.setWindowTitle("Military Drill Evaluation")
+        self.resize(1440, 880)
 
         central = QWidget()
         layout = QHBoxLayout(central)
@@ -38,62 +56,91 @@ class MainWindow(QMainWindow):
 
         sidebar = QWidget()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(210)
+        sidebar.setFixedWidth(224)
         side = QVBoxLayout(sidebar)
-        side.setContentsMargins(0, 0, 0, 12)
+        side.setContentsMargins(0, 16, 0, 12)
         side.setSpacing(2)
+        if Path(LOGO).exists():
+            logo = QLabel()
+            logo.setPixmap(QPixmap(str(LOGO)).scaled(84, 84, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            side.addWidget(logo)
         app_title = QLabel("Drill Evaluation")
         app_title.setObjectName("AppTitle")
+        app_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         subtitle = QLabel("Foot drill · Drill précis")
         subtitle.setObjectName("AppSubtitle")
+        subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         side.addWidget(app_title)
         side.addWidget(subtitle)
 
         self.pages = QStackedWidget()
+        self.dashboard = DashboardPage(self.store, self.settings)
         self.evaluate = EvaluatePage(self.store, self.settings)
-        self.cadets = CadetsPage(self.store, self.settings.default_height_cm)
         self.squad = SquadPage(self.store, self.settings)
+        self.cadets = CadetsPage(self.store, self.settings.default_height_cm)
         self.history = HistoryPage(self.store)
+        self.cameras = CamerasPage(self.settings)
         self.calibration = CalibrationPage(self.settings)
         self.settings_page = SettingsPage(self.settings)
+        self.page_widgets = {
+            "dashboard": self.dashboard, "evaluate": self.evaluate, "squad": self.squad, "cadets": self.cadets,
+            "history": self.history, "cameras": self.cameras, "calibration": self.calibration, "settings": self.settings_page,
+        }  # fmt: skip
+        self.page_names = [name for name, _, _ in PAGES]
+
         self.cadets.changed.connect(self.evaluate.refresh_cadets)
         self.cadets.changed.connect(self.history.refresh)
+        self.evaluate.saved.connect(self.history.refresh)
+        self.dashboard.navigate.connect(self.show_page_named)
+        self.cameras.saved.connect(self._update_footer)
+        self.settings_page.saved.connect(self._update_footer)
 
         self.nav = QButtonGroup(self)
-        for i, (label, page) in enumerate(
-            (
-                ("Evaluate", self.evaluate),
-                ("Squad", self.squad),
-                ("Cadets", self.cadets),
-                ("History", self.history),
-                ("Calibration", self.calibration),
-                ("Settings", self.settings_page),
-            )
-        ):
-            self.pages.addWidget(page)
+        for i, (name, label, shortcut) in enumerate(PAGES):
+            self.pages.addWidget(self.page_widgets[name])
             btn = QPushButton(label)
             btn.setCheckable(True)
+            btn.setToolTip(f"{label.split()[-1]}  ({shortcut})")
             self.nav.addButton(btn, i)
             side.addWidget(btn)
+            QShortcut(QKeySequence(shortcut), self, activated=lambda i=i: self.show_page(i))
         side.addStretch(1)
+        self.footer = QLabel("")
+        self.footer.setObjectName("SidebarFooter")
+        self.footer.setWordWrap(True)
+        side.addWidget(self.footer)
         self.nav.idClicked.connect(self.show_page)
-        self.nav.button(0).setChecked(True)
 
         layout.addWidget(sidebar)
         layout.addWidget(self.pages, 1)
         self.setCentralWidget(central)
         self.evaluate.refresh_cadets()
+        self._update_footer()
+        self.show_page(0)
+
+    def _update_footer(self) -> None:
+        gpu = gpu_name()
+        cams = sum(1 for d in self.settings.cameras.values() if d.strip())
+        self.footer.setText(f"{'● GPU: ' + gpu if gpu else '● CPU mode'}\n{cams} camera(s) assigned")
+
+    def show_page_named(self, name: str) -> None:
+        self.show_page(self.page_names.index(name))
 
     def show_page(self, index: int) -> None:
         self.nav.button(index).setChecked(True)
         self.pages.setCurrentIndex(index)
-        if self.pages.currentWidget() is self.history:
+        page = self.pages.currentWidget()
+        if page is self.history:
             self.history.refresh()
-        elif self.pages.currentWidget() is self.cadets:
+        elif page is self.cadets:
             self.cadets.refresh()
+        elif page is self.dashboard:
+            self.dashboard.refresh()
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self.evaluate.shutdown()
         self.squad.shutdown()
+        self.cameras.shutdown()
         self.store.close()
         super().closeEvent(event)

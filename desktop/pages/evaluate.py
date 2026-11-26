@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -35,6 +36,8 @@ VIEWS = ("front", "side", "back", "corner")
 
 
 class EvaluatePage(QWidget):
+    saved = Signal()  # a result was saved to a cadet's record
+
     def __init__(self, store: Store, settings: Settings) -> None:
         super().__init__()
         self.store = store
@@ -51,6 +54,16 @@ class EvaluatePage(QWidget):
         self._build()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
+        for keys, action in (
+            ("Space", self._toggle_play),
+            ("Ctrl+O", self._choose_take),
+            ("Ctrl+E", self._run),
+            ("Ctrl+S", self._save),
+            ("Ctrl+P", self._export_pdf),
+        ):
+            shortcut = QShortcut(QKeySequence(keys), self)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(action)
 
     # ------------------------------------------------------------------ layout
 
@@ -85,7 +98,14 @@ class EvaluatePage(QWidget):
             bar.addLayout(box)
         open_box = QVBoxLayout()
         open_box.addWidget(self.take_label)
-        open_box.addWidget(self.open_btn)
+        open_row = QHBoxLayout()
+        open_row.addWidget(self.open_btn)
+        self.recent_box = QComboBox()
+        self.recent_box.setMinimumWidth(200)
+        self.recent_box.setToolTip("Recently opened takes")
+        self.recent_box.activated.connect(self._recent_chosen)
+        open_row.addWidget(self.recent_box)
+        open_box.addLayout(open_row)
         bar.addLayout(open_box)
         bar.addStretch(1)
         bar.addWidget(self.run_btn, alignment=Qt.AlignmentFlag.AlignBottom)
@@ -144,6 +164,7 @@ class EvaluatePage(QWidget):
         split.setStretchFactor(1, 1)
         split.setSizes([760, 640])
         root.addWidget(split, 1)
+        self._refresh_recent()
         self._set_result_actions(False)
         self._set_playback(False)
 
@@ -180,6 +201,7 @@ class EvaluatePage(QWidget):
         live = self.source_box.currentIndex() == 1
         self.open_btn.setVisible(not live)
         self.take_label.setVisible(not live)
+        self.recent_box.setVisible(not live)
         self.run_btn.setText("Start live" if live else "Evaluate")
         self._set_playback(not live and bool(self.sources))
 
@@ -190,9 +212,30 @@ class EvaluatePage(QWidget):
         if path:
             self.set_take(Path(path))
 
+    def _refresh_recent(self) -> None:
+        self.recent_box.blockSignals(True)
+        self.recent_box.clear()
+        self.recent_box.addItem("Recent takes…", None)
+        for p in self.settings.recent_takes:
+            if Path(p).is_dir():
+                self.recent_box.addItem(f"{Path(p).parent.name} / {Path(p).name}", p)
+        self.recent_box.blockSignals(False)
+
+    def _recent_chosen(self, index: int) -> None:
+        path = self.recent_box.itemData(index)
+        if path:
+            self.set_take(Path(path))
+        self.recent_box.setCurrentIndex(0)
+
     def set_take(self, path: Path) -> None:
         self.take_dir = path
         self.take_label.setText(f"{path.parent.name} / {path.name}")
+        self.settings.remember_take(str(path))
+        try:
+            self.settings.save()
+        except OSError:
+            pass
+        self._refresh_recent()
         expected = EXPECTED_POSITION.get(path.parent.name.lower())
         if expected is not None:
             self.position_box.setCurrentIndex(self.position_box.findData(expected))
@@ -303,6 +346,8 @@ class EvaluatePage(QWidget):
         self._render()
 
     def _toggle_play(self) -> None:
+        if not self.sources:
+            return
         if self.timer.isActive():
             self._stop_playback()
         else:
@@ -377,6 +422,7 @@ class EvaluatePage(QWidget):
         session = self.store.start_session(source, instructor=self.settings.instructor or None)
         self.store.save_result(session, cid, self.result)
         self.progress_label.setText(f"Saved to {self.cadet_box.currentText()}'s record.")
+        self.saved.emit()
 
     def _export_pdf(self) -> None:
         if self.result is None:

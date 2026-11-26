@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from backend.calibration.floor import MARK_NAMES, calibrate_rectangle
+from backend.media.cameras import ROLES, open_capture, orient, parse_device
 from desktop.settings import Settings, data_dir
 from desktop.widgets import CameraTile
 
@@ -78,7 +79,7 @@ class CalibrationPage(QWidget):
         bar = QHBoxLayout()
         form = QFormLayout()
         self.camera = QComboBox()
-        self.camera.addItems(["front", "side", "back", "corner", "cam1", "cam2", "cam3", "cam4"])
+        self.camera.addItems(list(ROLES))
         self.camera.setEditable(True)
         self.width = QDoubleSpinBox()
         self.width.setRange(50, 5000)
@@ -129,17 +130,19 @@ class CalibrationPage(QWidget):
         self._update()
 
     def _grab_live(self) -> None:
-        dev = self.settings.cameras.get(self.camera.currentText(), "").strip()
+        role = self.camera.currentText().strip()
+        dev = self.settings.cameras.get(role, "").strip()
         if not dev:
-            QMessageBox.information(self, "No camera", "Set this camera's device in Settings first.")
+            QMessageBox.information(self, "No camera", f"No camera is assigned as '{role}'. Assign it on the Cameras page first.")
             return
-        cap = cv2.VideoCapture(int(dev) if dev.isdigit() else dev)
+        cap = open_capture(parse_device(dev))
         ok, frame = cap.read()
         cap.release()
         if not ok:
             QMessageBox.warning(self, "Camera", f"Could not read from camera {dev}.")
             return
-        self.set_image(frame)
+        kw = self.settings.camera_kwargs(role)
+        self.set_image(orient(frame, kw["rotation"], kw["mirror"]))
 
     def _load_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Video or image", "", "Media (*.mp4 *.avi *.mov *.mkv *.jpg *.jpeg *.png)")

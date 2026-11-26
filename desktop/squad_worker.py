@@ -10,6 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 
 from backend.media.audio_sync import align_views
+from backend.media.cameras import parse_device
 from backend.media.sources import LiveCameraSource, VideoFileSource
 from backend.squad.engine import SquadEngine
 from desktop.settings import Settings
@@ -51,9 +52,9 @@ class SquadWorker(QThread):
         for c in cameras:
             dev = self.settings.cameras.get(c, "").strip()
             if dev:
-                sources[c] = LiveCameraSource(int(dev) if dev.isdigit() else dev, c, clock_start=start)
+                sources[c] = LiveCameraSource(parse_device(dev), c, clock_start=start, **self.settings.camera_kwargs(c))
         if not sources:
-            raise RuntimeError("None of the calibrated cameras has a device set in Settings.")
+            raise RuntimeError("None of the calibrated cameras has a camera assigned on the Cameras page (calibration names must match the roles: front, side, back, corner).")
         return sources
 
     def run(self) -> None:
@@ -127,6 +128,7 @@ class SquadWorker(QThread):
                     "slot": c.slot or "",
                     "name": c.name or "",
                     "cameras": len(c.latest_poses),
+                    "visible": c.visible,
                     "position": "" if r is None or r.detected is None else r.detected.value,
                     "score": None if r is None else r.score,
                     "passed": bool(r and r.passed),

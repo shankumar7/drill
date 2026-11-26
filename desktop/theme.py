@@ -63,4 +63,20 @@ QSlider::groove:horizontal {{ height: 6px; background: {BORDER}; border-radius: 
 QSlider::handle:horizontal {{ background: {OLIVE}; width: 14px; margin: -5px 0; border-radius: 7px; }}
 QGroupBox {{ border: 1px solid {BORDER}; border-radius: 8px; margin-top: 14px; padding-top: 10px; background: white; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; font-weight: 600; }}
+#Hero {{
+    border-radius: 12px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {OLIVE_DARK}, stop:1 {OLIVE});
+}}
+QPushButton#HeroPrimary {{ background: {SAND}; color: {OLIVE_DARK}; border: none; font-weight: 700; padding: 8px 18px; }}
+QPushButton#HeroPrimary:hover {{ background: white; }}
+QPushButton#HeroButton {{ background: transparent; color: white; border: 1px solid {SAND}; padding: 8px 18px; }}
+QPushButton#HeroButton:hover {{ background: rgba(255, 255, 255, 0.12); }}
+#SidebarFooter {{ color: #cfd6bf; font-size: 8.5pt; padding: 8px 18px; }}
+QTableWidget {{ alternate-background-color: #faf8f2; selection-background-color: #dfe6cf; selection-color: {INK}; }}
+QTableWidget::item {{ padding: 4px; }}
+QToolTip {{ background: {INK}; color: white; border: none; padding: 6px; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; }}
+QScrollBar::handle:vertical {{ background: {BORDER}; border-radius: 5px; min-height: 30px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
+QCheckBox::indicator {{ width: 16px; height: 16px; }}
 """

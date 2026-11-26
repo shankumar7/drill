@@ -38,6 +38,7 @@ class CadetState:
     history: deque = field(default_factory=lambda: deque(maxlen=900))  # ~30 s at 30 obs/s
     latest_poses: dict[str, Pose] = field(default_factory=dict)  # camera -> pose this step
     result: PositionResult | None = None
+    visible: bool = True  # seen by a camera in the latest step
 
     @property
     def label(self) -> str:
@@ -97,6 +98,18 @@ class SquadEngine:
                     cadet.history.append(Observation(t, view, pose))
             while cadet.history and cadet.history[0].t < t - self.window_s:
                 cadet.history.popleft()
+        # Cadets whose track the tracker has dropped are gone; cadets it still
+        # remembers but no camera sees now are kept, marked out of view.
+        known = {t.track_id for t in self.tracker.tracks if t.track_id}
+        for track_id in list(self.cadets):
+            cadet = self.cadets[track_id]
+            if track_id not in known:
+                del self.cadets[track_id]
+            elif track_id not in alive:
+                cadet.visible = False
+                cadet.latest_poses = {}
+            else:
+                cadet.visible = True
         return [self.cadets[i] for i in sorted(alive)]
 
     def roll_call(self, names_by_slot: dict[str, str], ranks: int, heights: dict[str, float] | None = None) -> dict[str, int]:

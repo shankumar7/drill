@@ -34,6 +34,17 @@ class Settings:
     # Live cameras: view name -> device index ("0") or stream URL ("rtsp://...").
     cameras: dict[str, str] = field(default_factory=lambda: {"front": "0", "side": "", "back": "", "corner": ""})
     paces_per_min: float = 120.0  # quick-march standard (précis LO 1.1.4 para 3)
+    # Per role: clockwise rotation (0/90/180/270) and mirroring of that camera's image.
+    camera_rotation: dict[str, int] = field(default_factory=dict)
+    camera_mirror: dict[str, bool] = field(default_factory=dict)
+    recent_takes: list[str] = field(default_factory=list)  # most recent first
+
+    def camera_kwargs(self, role: str) -> dict:
+        return {"rotation": int(self.camera_rotation.get(role, 0)), "mirror": bool(self.camera_mirror.get(role, False))}
+
+    def remember_take(self, path: str) -> None:
+        self.recent_takes = [path] + [p for p in self.recent_takes if p != path]
+        self.recent_takes = self.recent_takes[:8]
 
     @classmethod
     def load(cls) -> "Settings":

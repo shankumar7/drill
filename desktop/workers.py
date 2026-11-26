@@ -105,13 +105,13 @@ class LiveWorker(QThread):
         sources: dict[str, LiveCameraSource] = {}
         try:
             if not self.cameras:
-                raise RuntimeError("No cameras configured. Add them in Settings.")
+                raise RuntimeError("No cameras assigned. Choose them on the Cameras page.")
             self.status.emit("Loading pose model…")
             estimator = get_estimator(self.settings)
             start = time.monotonic()
             for view, dev in self.cameras.items():
                 device = int(dev) if dev.strip().isdigit() else dev.strip()
-                sources[view] = LiveCameraSource(device, view, clock_start=start)
+                sources[view] = LiveCameraSource(device, view, clock_start=start, **self.settings.camera_kwargs(view))
             self.status.emit(f"Live: {', '.join(sources)}")
             history: deque[Observation] = deque()
             last_eval = 0.0

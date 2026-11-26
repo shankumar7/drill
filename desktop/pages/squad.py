@@ -90,6 +90,7 @@ class SquadPage(QWidget):
         self.grid.setSpacing(8)
         split.addWidget(grid_host)
         self.table = QTableWidget(0, 7)
+        self.table.setAlternatingRowColors(True)
         self.table.setHorizontalHeaderLabels(["Slot", "Cadet", "Cams", "Position", "Score", "Result", "Needs work on"])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -185,19 +186,26 @@ class SquadPage(QWidget):
             if tile is None:
                 continue
             img = image
+            scale = max(0.6, image.shape[0] / 900)
             for pose, label, status in marks:
                 img = overlay.draw(img, pose)
-                x, y = pose.bbox[:2].astype(int)
-                cv2.putText(img, label, (int(x), max(15, int(y) - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, colours[status], 2, cv2.LINE_AA)
+                x, y = (int(v) for v in pose.bbox[:2])
+                (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, scale, 2)
+                top = max(0, y - th - 14)
+                cv2.rectangle(img, (x, top), (x + tw + 12, top + th + 12), (30, 35, 24), -1)
+                cv2.putText(img, label, (x + 6, top + th + 5), cv2.FONT_HERSHEY_SIMPLEX, scale, colours[status], 2, cv2.LINE_AA)
             tile.show_frame(overlay.draw(img, None, label=cam.upper()))
 
     def _on_table(self, rows: list[dict]) -> None:
         self.table.setRowCount(len(rows))
         for i, r in enumerate(rows):
             score = "–" if r["score"] is None else f"{r['score']:.0f}"
-            cells = [r["slot"], r["name"] or f"#{r['id']}", str(r["cameras"]), r["position"], score, r.get("verdict", ""), ", ".join(r["failing"])]
+            cams = str(r["cameras"]) if r.get("visible", True) else "out of view"
+            cells = [r["slot"], r["name"] or f"#{r['id']}", cams, r["position"], score, r.get("verdict", ""), ", ".join(r["failing"])]
             for col, text in enumerate(cells):
                 item = QTableWidgetItem(text)
+                if not r.get("visible", True):
+                    item.setForeground(QColor("#9a9d92"))
                 if col in (4, 5) and r.get("verdict"):
                     item.setForeground(QColor(VERDICT_COLOURS.get(r["verdict"], STATUS_COLOURS["fail"])))
                 self.table.setItem(i, col, item)

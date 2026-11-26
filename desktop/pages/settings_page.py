@@ -79,15 +79,9 @@ class SettingsPage(QWidget):
         m.addRow(gpu)
         root.addWidget(model)
 
-        cams = QGroupBox("Live cameras (USB index such as 0, 1, … or a stream URL such as rtsp://…)")
-        c = QFormLayout(cams)
-        self.cameras = {}
-        for view in ("front", "side", "back", "corner"):
-            edit = QLineEdit(settings.cameras.get(view, ""))
-            edit.setPlaceholderText("not used")
-            self.cameras[view] = edit
-            c.addRow(view.capitalize(), edit)
-        root.addWidget(cams)
+        cams_note = QLabel("Cameras (which one is front, side, back or corner; rotation; mirroring) are set on the Cameras page.")
+        cams_note.setObjectName("Muted")
+        root.addWidget(cams_note)
 
         save = QPushButton("Save settings")
         save.setObjectName("Primary")
@@ -109,7 +103,6 @@ class SettingsPage(QWidget):
         s.pose_model = self.model.currentData()
         s.yolo_weights = self.weights.currentText().strip() or "yolo11m-pose.pt"
         s.device = self.device.currentData()
-        s.cameras = {view: edit.text().strip() for view, edit in self.cameras.items()}
         s.save()
         self.status.setText("Saved.")
         self.saved.emit()

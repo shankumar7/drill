@@ -35,9 +35,16 @@ def test_main_window_shows_result_saves_and_exports(app, tmp_path, monkeypatch):
 
     window.evaluate._save()
     assert window.store.results(cid)[0]["passed"]
-    window.show_page(3)
+    window.show_page_named("history")
     assert window.pages.currentWidget() is window.history
     assert window.history.table.rowCount() == 1
+
+    window.history.export_csv_to(str(tmp_path / "results.csv"))
+    rows = (tmp_path / "results.csv").read_text(encoding="utf-8-sig").splitlines()
+    assert len(rows) == 2 and rows[0].startswith("date,cadet,position,score,verdict")
+    window.show_page_named("dashboard")
+    assert window.dashboard.cards["evaluations"].value.text() == "1"
+    assert window.dashboard.cards["pass_rate"].value.text() == "100%"
 
     pdf = tmp_path / "report.pdf"
     window.evaluate.export_pdf_to(pdf)

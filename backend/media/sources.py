@@ -8,7 +8,6 @@ monotonic time of capture relative to session start.
 
 from __future__ import annotations
 
-import platform
 import threading
 import time
 from dataclasses import dataclass
@@ -74,16 +73,26 @@ class LiveCameraSource:
     """A live camera (USB index or RTSP/HTTP URL) read on its own thread.
 
     Only the newest frame is kept, so a slow consumer never builds up latency.
+    ``rotation`` (clockwise degrees) and ``mirror`` fix cameras mounted on their
+    side or mirrored webcams. A video *file* given as the device plays at its
+    real speed and loops, so live mode can be demonstrated without cameras.
     """
 
-    def __init__(self, device: int | str, view: str, clock_start: float | None = None) -> None:
+    def __init__(
+        self, device: int | str, view: str, clock_start: float | None = None, rotation: int = 0, mirror: bool = False
+    ) -> None:
+        from backend.media.cameras import open_capture
+
         self.device = device
         self.view = view
+        self.rotation = rotation
+        self.mirror = mirror
         self.clock_start = time.monotonic() if clock_start is None else clock_start
-        backend = cv2.CAP_DSHOW if isinstance(device, int) and platform.system() == "Windows" else cv2.CAP_ANY
-        self._cap = cv2.VideoCapture(device, backend)
+        self._is_file = isinstance(device, str) and Path(device).is_file()
+        self._cap = open_capture(device)
         if not self._cap.isOpened():
             raise RuntimeError(f"Cannot open camera {device!r}")
+        self._file_fps = (self._cap.get(cv2.CAP_PROP_FPS) or 30.0) if self._is_file else 0.0
         self._cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         self._latest: Frame | None = None
         self._lock = threading.Lock()
@@ -93,18 +102,26 @@ class LiveCameraSource:
         self._thread.start()
 
     def _loop(self) -> None:
+        from backend.media.cameras import orient
+
         index = 0
         while not self._stop.is_set():
             ok, image = self._cap.read()
+            if not ok and self._is_file:  # demo camera: loop the video
+                self._cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                continue
             stamp = time.monotonic() - self.clock_start
             if not ok:
                 time.sleep(0.05)
                 continue
+            image = orient(image, self.rotation, self.mirror)
             with self._lock:
                 if self._latest is not None:
                     self.dropped += 1
                 self._latest = Frame(self.view, index, stamp, image)
             index += 1
+            if self._is_file:
+                time.sleep(1.0 / self._file_fps)
 
     def latest(self) -> Frame | None:
         """Newest frame not yet taken (None if nothing new arrived)."""

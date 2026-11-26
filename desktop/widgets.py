@@ -102,6 +102,7 @@ class RuleTable(QTableWidget):
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setWordWrap(True)
+        self.setTextElideMode(Qt.TextElideMode.ElideNone)
         header = self.horizontalHeader()
         header.setMinimumSectionSize(40)
         for col, width in ((0, 92), (2, 74), (3, 86), (4, 64), (5, 92)):

@@ -92,6 +92,7 @@ class CadetsPage(QWidget):
         bar.addWidget(legacy)
         root.addLayout(bar)
         self.table = QTableWidget(0, 5)
+        self.table.setAlternatingRowColors(True)
         self.table.setHorizontalHeaderLabels(["Name", "Number", "Unit", "Height (cm)", "Evaluations"])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
