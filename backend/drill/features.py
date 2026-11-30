@@ -20,6 +20,7 @@ import numpy as np
 from backend.pose.skeleton import Pose
 
 DEFAULT_HEIGHT_CM = 172.0
+FOOT_LENGTH_RATIO = 0.15  # heel-to-toe foot length as a fraction of standing height (adult average)
 
 
 class Facing(str, Enum):
@@ -143,10 +144,17 @@ def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM) -> dict[str, float]:
     if p.has("left_heel", "left_big_toe", "right_heel", "right_big_toe") and view == Facing.FRONT:
         lf = p.xy("left_big_toe") - p.xy("left_heel")
         rf = p.xy("right_big_toe") - p.xy("right_heel")
-        n = np.linalg.norm(lf) * np.linalg.norm(rf)
-        if n > 0:
-            # In a front view feet pointing at the camera foreshorten: this is the
-            # angle in the image, a lower bound on the true angle between the feet.
-            f["feet_angle_deg"] = math.degrees(math.acos(float(np.clip(np.dot(lf, rf) / n, -1, 1))))
+        if p.height_px > 0:
+            # Seen from the front, feet point roughly at the camera and are heavily
+            # foreshortened (a foot looks ~7% of body height instead of ~15%), so the
+            # angle between the two feet *in the image* is far too wide: a correct 30°
+            # "V" shows as 50-60°. The sideways part of each foot is not foreshortened,
+            # though: it is foot length × sin(turn-out). With foot length taken from
+            # the cadet's height, each foot's turn-out is asin(sideways / length), and
+            # the angle between the feet is the sum (toes turned in counts negative).
+            foot_px = FOOT_LENGTH_RATIO * p.height_px
+            out_left = float(np.clip(lf[0] / foot_px, -1.0, 1.0))  # cadet's left = image right
+            out_right = float(np.clip(-rf[0] / foot_px, -1.0, 1.0))
+            f["feet_angle_deg"] = math.degrees(math.asin(out_left) + math.asin(out_right))
 
     return {k: float(v) for k, v in f.items() if np.isfinite(v)}

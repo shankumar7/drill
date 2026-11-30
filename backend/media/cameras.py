@@ -10,7 +10,6 @@ reports, the squad calibration and the live tiles follow the roles.
 
 from __future__ import annotations
 
-import platform
 from dataclasses import dataclass
 
 import cv2
@@ -26,8 +25,8 @@ def parse_device(device: str) -> int | str:
 
 
 def open_capture(device: int | str) -> cv2.VideoCapture:
-    if isinstance(device, int) and platform.system() == "Windows":
-        cap = cv2.VideoCapture(device, cv2.CAP_DSHOW)  # fast start, no MSMF delay
+    if isinstance(device, int):
+        cap = cv2.VideoCapture(device, cv2.CAP_DSHOW)  # Windows DirectShow: fast start, no MSMF delay
         if cap.isOpened():
             return cap
     return cv2.VideoCapture(device)

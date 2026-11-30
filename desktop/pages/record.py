@@ -1,0 +1,295 @@
+"""Record page: record all connected cameras at once to build the drill dataset."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFileDialog,
+    QFormLayout,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from backend.media.cameras import ROLES
+from backend.media.recorder import MultiCamRecorder, TakeInfo, free_gb, next_take_dir, safe_name
+from backend.store.db import Store
+from desktop.settings import PROJECT_DIR, Settings
+from desktop.widgets import CameraTile
+
+# Drill names as used in the shared footage, so new takes sit next to the existing ones.
+DRILLS = (
+    "Savdhan", "Vishram", "Aaram_Se", "Samne_Salute", "Dayne_Salute", "Bayne_Salute", "Dayne_Mudh", "Bayne_Mudh",
+    "Piche_Mudh", "Tezz_Chal", "Dheere_Chal", "Tham", "Samne_Ek_Kadam_Chal", "Khuli_Line_Chal", "Nikhat_Line_Chal",
+    "Salute_And_Chal", "Tezz_Chal_And_Salute", "Chalte_Chalte_Dayne_Salute", "Chalte_Chalte_Bayne_Salute", "Visharjan",
+)  # fmt: skip
+RESOLUTIONS = ("1280x720", "1920x1080", "640x480")
+DEFAULT_ROOT = PROJECT_DIR / "data" / "footage" / "Recordings"
+
+
+class _Opener(QThread):
+    """Opens the cameras off the UI thread (DirectShow takes about a second each)."""
+
+    done = Signal(object)
+
+    def __init__(self, settings: Settings, width: int, height: int) -> None:
+        super().__init__()
+        self.settings, self.width, self.height = settings, width, height
+
+    def run(self) -> None:
+        s = self.settings
+        rec = MultiCamRecorder(
+            {r: s.cameras.get(r, "") for r in ROLES}, rotation=s.camera_rotation, mirror=s.camera_mirror,
+            width=self.width, height=self.height,
+        )  # fmt: skip
+        self.done.emit(rec)
+
+
+class RecordPage(QWidget):
+    recorded = Signal(str)  # take folder
+
+    def __init__(self, store: Store, settings: Settings) -> None:
+        super().__init__()
+        self.store = store
+        self.settings = settings
+        self.recorder: MultiCamRecorder | None = None
+        self.opener: _Opener | None = None
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 16, 20, 16)
+        title = QLabel("Record footage")
+        title.setObjectName("PageTitle")
+        root.addWidget(title)
+        hint = QLabel(
+            "Records every camera assigned on the Cameras page at the same time, in sync, into a dataset folder "
+            "(Dataset\\<Drill>\\take_N\\front.mp4, side.mp4, back.mp4, corner.mp4 + take.json). Existing takes are never overwritten."
+        )
+        hint.setObjectName("Muted")
+        hint.setWordWrap(True)
+        root.addWidget(hint)
+
+        form = QFormLayout()
+        self.drill = QComboBox()
+        self.drill.setEditable(True)
+        self.drill.addItems(DRILLS)
+        self.cadet = QComboBox()
+        self.notes = QLineEdit()
+        self.notes.setPlaceholderText("optional: squad, weather, ground, anything useful for training")
+        self.folder = QLineEdit(settings.recordings_dir or str(DEFAULT_ROOT))
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(self._browse)
+        open_btn = QPushButton("Open folder")
+        open_btn.clicked.connect(lambda: self._open(Path(self.folder.text())))
+        frow = QHBoxLayout()
+        frow.addWidget(self.folder, 1)
+        frow.addWidget(browse)
+        frow.addWidget(open_btn)
+        self.resolution = QComboBox()
+        self.resolution.addItems(RESOLUTIONS)
+        self.fps = QSpinBox()
+        self.fps.setRange(10, 60)
+        self.fps.setValue(30)
+        self.fps.setSuffix(" fps")
+        qrow = QHBoxLayout()
+        qrow.addWidget(self.resolution)
+        qrow.addWidget(self.fps)
+        qrow.addStretch(1)
+        form.addRow("Drill", self.drill)
+        form.addRow("Cadet", self.cadet)
+        form.addRow("Notes", self.notes)
+        form.addRow("Save to", frow)
+        form.addRow("Quality", qrow)
+        root.addLayout(form)
+
+        bar = QHBoxLayout()
+        self.connect_btn = QPushButton("Connect cameras")
+        self.connect_btn.clicked.connect(self._toggle_cameras)
+        self.record_btn = QPushButton("●  Start recording")
+        self.record_btn.setObjectName("Danger")
+        self.record_btn.setEnabled(False)
+        self.record_btn.clicked.connect(self._toggle_recording)
+        self.status = QLabel("Cameras not connected.")
+        self.status.setObjectName("Muted")
+        bar.addWidget(self.connect_btn)
+        bar.addWidget(self.record_btn)
+        bar.addWidget(self.status, 1)
+        root.addLayout(bar)
+
+        grid = QGridLayout()
+        grid.setSpacing(8)
+        self.tiles: dict[str, CameraTile] = {}
+        self.tile_info: dict[str, QLabel] = {}
+        for i, role in enumerate(ROLES):
+            box = QVBoxLayout()
+            tile = CameraTile(role)
+            info = QLabel(f"{role.capitalize()}: {settings.cameras.get(role) or 'not assigned'}")
+            info.setObjectName("Muted")
+            box.addWidget(tile, 1)
+            box.addWidget(info)
+            grid.addLayout(box, i // 2, i % 2)
+            self.tiles[role], self.tile_info[role] = tile, info
+        root.addLayout(grid, 1)
+
+        self.timer = QTimer(self)
+        self.timer.setInterval(66)
+        self.timer.timeout.connect(self._tick)
+        self.refresh_cadets()
+
+    # ------------------------------------------------------------------ helpers
+    def refresh_cadets(self) -> None:
+        current = self.cadet.currentData()
+        self.cadet.clear()
+        self.cadet.addItem("— none / whole squad —", None)
+        for c in self.store.cadets():
+            self.cadet.addItem(f"{c.name}" + (f"  ({c.number})" if c.number else ""), c.id)
+        i = self.cadet.findData(current)
+        self.cadet.setCurrentIndex(max(i, 0))
+
+    def _browse(self) -> None:
+        path = QFileDialog.getExistingDirectory(self, "Folder for recordings", self.folder.text())
+        if path:
+            self.folder.setText(path)
+            self.settings.recordings_dir = path
+            self.settings.save()
+
+    @staticmethod
+    def _open(path: Path) -> None:
+        path.mkdir(parents=True, exist_ok=True)
+        os.startfile(str(path))  # Windows Explorer
+
+    # ------------------------------------------------------------------ cameras
+    def _toggle_cameras(self) -> None:
+        if self.recorder is not None:
+            if self.recorder.recording:
+                return
+            self.close_cameras()
+            return
+        if not any(d.strip() for d in self.settings.cameras.values()):
+            QMessageBox.warning(self, "No cameras", "Assign cameras to front / side / back / corner on the Cameras page first.")
+            return
+        w, h = (int(x) for x in self.resolution.currentText().split("x"))
+        self.connect_btn.setEnabled(False)
+        self.status.setText("Connecting cameras…")
+        for role, tile in self.tiles.items():
+            tile.clear_frame("connecting…" if self.settings.cameras.get(role, "").strip() else "not assigned")
+        self.opener = _Opener(self.settings, w, h)
+        self.opener.done.connect(self._opened)
+        self.opener.start()
+
+    def _opened(self, rec: MultiCamRecorder) -> None:
+        self.opener = None
+        self.connect_btn.setEnabled(True)
+        if not rec.threads:
+            rec.close()
+            msg = "\n".join(f"{r}: {e}" for r, e in rec.failed.items()) or "No camera answered."
+            QMessageBox.warning(self, "Cameras", f"No camera could be opened.\n\n{msg}\n\nClose other apps using the cameras and check the Cameras page.")
+            self.status.setText("Cameras not connected.")
+            return
+        self.recorder = rec
+        self.connect_btn.setText("Disconnect cameras")
+        self.record_btn.setEnabled(True)
+        for role, err in rec.failed.items():
+            self.tiles[role].clear_frame(f"{role}: {err}")
+        self.timer.start()
+        problems = f"  ·  not working: {', '.join(rec.failed)}" if rec.failed else ""
+        self.status.setText(f"{len(rec.threads)} camera(s) ready{problems}.")
+
+    def close_cameras(self) -> None:
+        self.timer.stop()
+        if self.recorder is not None:
+            self.recorder.close()
+            self.recorder = None
+        self.connect_btn.setText("Connect cameras")
+        self.record_btn.setEnabled(False)
+        self.record_btn.setText("●  Start recording")
+        for tile in self.tiles.values():
+            tile.clear_frame()
+        self.status.setText("Cameras not connected.")
+
+    # ------------------------------------------------------------------ recording
+    def _toggle_recording(self) -> None:
+        rec = self.recorder
+        if rec is None:
+            return
+        if rec.recording:
+            self._stop()
+            return
+        drill = safe_name(self.drill.currentText())
+        root = Path(self.folder.text().strip() or DEFAULT_ROOT)
+        target = next_take_dir(root, drill)
+        cadet = self.cadet.currentText() if self.cadet.currentData() is not None else ""
+        cams = ", ".join(f"{r} ({s.width}×{s.height})" for r, s in rec.stats().items())
+        question = (
+            f"Record <b>{drill}</b>{' for <b>' + cadet + '</b>' if cadet else ''} with {len(rec.threads)} camera(s)?<br><br>"
+            f"Cameras: {cams}<br>Save to: {target}<br>Free space: {free_gb(root):.0f} GB"
+        )
+        if QMessageBox.question(self, "Start recording", question) != QMessageBox.StandardButton.Yes:
+            return
+        info = TakeInfo(
+            drill=drill, cadet=cadet, cadet_id=self.cadet.currentData(), instructor=self.settings.instructor,
+            notes=self.notes.text().strip(),
+        )  # fmt: skip
+        try:
+            folder = rec.start(root, info, fps=self.fps.value())
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "Cannot record", str(exc))
+            return
+        self.record_btn.setText("■  Stop recording")
+        self.connect_btn.setEnabled(False)
+        self.status.setText(f"● REC  {folder}")
+
+    def _stop(self) -> None:
+        rec = self.recorder
+        duration = rec.elapsed()
+        stats = rec.stats()
+        folder = rec.stop()
+        self.record_btn.setText("●  Start recording")
+        self.connect_btn.setEnabled(True)
+        if folder is None:
+            return
+        lines = "<br>".join(
+            f"{r}: {s.written} frames ({s.captured / duration:.0f} fps from the camera)" if duration else f"{r}: {s.written} frames"
+            for r, s in stats.items()
+        )
+        self.status.setText(f"Saved {folder.name} of {folder.parent.name} ({duration:.0f} s).")
+        self.recorded.emit(str(folder))
+        box = QMessageBox(self)
+        box.setWindowTitle("Recording saved")
+        box.setText(f"Saved {duration:.1f} s to<br><b>{folder}</b><br><br>{lines}")
+        open_btn = box.addButton("Open folder", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Ok)
+        box.exec()
+        if box.clickedButton() is open_btn:
+            self._open(folder)
+
+    def _tick(self) -> None:
+        rec = self.recorder
+        if rec is None:
+            return
+        for role, frame in rec.previews().items():
+            if frame is not None:
+                self.tiles[role].show_frame(frame)
+        for role, s in rec.stats().items():
+            state = f"  ·  {s.error}" if s.error else ""
+            extra = f"  ·  {s.written} frames" if rec.recording else ""
+            self.tile_info[role].setText(f"{role.capitalize()}: camera {s.device}, {s.width}×{s.height}{extra}{state}")
+        if rec.recording:
+            t = int(rec.elapsed())
+            self.status.setText(f"● REC  {t // 60:02d}:{t % 60:02d}   →  {rec.folder}")
+
+    def shutdown(self) -> None:
+        if self.opener is not None:  # cameras still connecting: wait, then release them
+            self.opener.done.disconnect()
+            self.opener.done.connect(lambda rec: rec.close())
+            self.opener.wait(15000)
+        self.close_cameras()

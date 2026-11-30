@@ -1,24 +1,30 @@
-"""Application settings, stored as JSON in the user's application-data folder."""
+"""Application settings, stored as JSON in the project's data\app folder (Windows)."""
 
 from __future__ import annotations
 
 import json
 import os
-import platform
+import shutil
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 APP_NAME = "DrillEval"
 
 
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+
+
 def data_dir() -> Path:
-    if platform.system() == "Windows":
-        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
-    elif platform.system() == "Darwin":
-        base = Path.home() / "Library" / "Application Support"
-    else:
-        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-    path = Path(os.environ.get("DRILLEVAL_HOME", base / APP_NAME))
+    """Everything the app saves (database, settings, photos, recordings, models) lives
+    in the project's ``data\app`` folder on this Windows PC, so there is one copy that
+    is easy to back up. ``DRILLEVAL_HOME`` overrides it.
+
+    On first start, data from the old location (the DrillEval folder in %APPDATA%) is copied over."""
+    path = Path(os.environ.get("DRILLEVAL_HOME", PROJECT_DIR / "data" / "app"))
+    if not path.exists():
+        old = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / APP_NAME
+        if (old / "drill.db").exists() and "DRILLEVAL_HOME" not in os.environ:
+            shutil.copytree(old, path)
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -38,6 +44,7 @@ class Settings:
     camera_rotation: dict[str, int] = field(default_factory=dict)
     camera_mirror: dict[str, bool] = field(default_factory=dict)
     recent_takes: list[str] = field(default_factory=list)  # most recent first
+    recordings_dir: str = ""  # Record page; empty = data/footage/Recordings in the project
 
     def camera_kwargs(self, role: str) -> dict:
         return {"rotation": int(self.camera_rotation.get(role, 0)), "mirror": bool(self.camera_mirror.get(role, False))}

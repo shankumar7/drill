@@ -27,6 +27,8 @@ from desktop.settings import Settings, data_dir
 from desktop.theme import MUTED, OLIVE, STATUS_COLOURS, VERDICT_COLOURS
 
 LOGO = Path(__file__).resolve().parent.parent / "assets" / "logo.png"
+SDD_LOGO = Path(__file__).resolve().parent.parent / "assets" / "sdd_logo.png"
+ORG_NAME = "Simulation Development Division (SDD), MCEME"
 
 
 def gpu_name() -> str | None:
@@ -79,6 +81,9 @@ class DashboardPage(QWidget):
             logo.setPixmap(QPixmap(str(LOGO)).scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         h.addWidget(logo)
         text = QVBoxLayout()
+        org = QLabel(ORG_NAME.upper())
+        org.setStyleSheet("color: #e8e1cf; font-size: 9pt; font-weight: 700; letter-spacing: 2px;")
+        text.addWidget(org)
         title = QLabel("Military Drill Evaluation")
         title.setStyleSheet("color: white; font-size: 20pt; font-weight: 700;")
         sub = QLabel("Automatic, précis-based assessment of foot drill for individual cadets and whole squads")
@@ -89,6 +94,11 @@ class DashboardPage(QWidget):
         text.addWidget(sub)
         text.addWidget(self.greeting)
         h.addLayout(text, 1)
+        if SDD_LOGO.exists():
+            sdd = QLabel()
+            sdd.setToolTip(ORG_NAME)
+            sdd.setPixmap(QPixmap(str(SDD_LOGO)).scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            h.addWidget(sdd)
         actions = QVBoxLayout()
         for label, page, primary in (("Evaluate a cadet", "evaluate", True), ("Squad mode", "squad", False), ("Set up cameras", "cameras", False)):
             b = QPushButton(label)

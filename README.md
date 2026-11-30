@@ -25,24 +25,27 @@ A desktop application that evaluates **foot drill** against the drill précis (*
 
 ## Quick start (Windows evaluation PC)
 
+The software is built for and runs on the Windows evaluation PC with an NVIDIA GPU (developed on an RTX 5070). It is not supported on macOS or Linux.
+
 1. Install **Python 3.11 or newer** from python.org (tick *Add to PATH*).
 2. Right-click **`setup_windows.ps1`** → *Run with PowerShell*. It creates the environment, installs PyTorch with CUDA 12.8 when an NVIDIA GPU is present (required for RTX 50-series cards, which also need NVIDIA driver 570 or newer), installs everything else, and prints whether the GPU is in use.
 3. Start the app with **`start_app.ps1`**, or run `backend\venv\Scripts\python -m desktop`.
 
-The first evaluation downloads the pose model (internet needed once). App data (database, calibration, pose cache, settings) lives in `%APPDATA%\DrillEval`, never in this repository.
+The first evaluation downloads the pose model (internet needed once). App data (database, cadet photos, calibration, pose cache, settings) lives in the project's `data\app` folder, and new recordings go to `data\footage\Recordings`. Both are ignored by git, so cadet data never reaches GitHub. Back up the `data` folder to keep it. On first start, data from the old location `%APPDATA%\DrillEval` is copied over.
 
 ## Using the app
 
-The app opens on the **Dashboard**. The sidebar (with the project logo) switches between eight pages; the footer shows whether the GPU is in use.
+The app opens on the **Dashboard**. The sidebar (with the SDD, MCEME logo and the project logo) switches between nine pages; the footer shows whether the GPU is in use.
 
 | Page | What it does |
 |---|---|
 | **Dashboard** | Start page: cadets on the roster, evaluations saved, pass rate, evaluations this week, the latest results, and system status (GPU or CPU, pose model, which cameras are assigned and floor-calibrated). Quick buttons to *Evaluate a cadet*, *Squad mode* and *Set up cameras*. |
 | **Evaluate** | One cadet. Open a recorded take (a folder with `front.mp4`, `side.mp4`, `back.mp4`, any subset), or pick one from **Recent takes**, or switch the source to live cameras; choose the commanded position and the cadet; press *Evaluate*. You get the camera views lined up in time with the skeleton drawn (body parts of failing checks in red/orange), replay with *Jump to hold*, the score and verdict, and every check with measured value, target, camera and précis paragraph. *Save to cadet record*, *Export PDF*. |
 | **Squad** | All cadets at once with the calibrated cameras, live or from a recorded folder (one video per camera, named after its role, e.g. `front.mp4`). Fall the squad in and press *Roll call*: tick who is on parade, and names are given in that order, front rank first from the right marker. Each cadet is labelled on the video; the table shows slot, cameras seeing them (or *out of view*), position, score, verdict and what needs work. |
-| **Cadets** | Roster: name, number, unit, **height** (height sets the measurement scale for single-camera footage). Can import names and photos from the old app's `cadets.db` (PINs are not imported). |
+| **Cadets** | Roster: name, number, unit, **height** (height sets the measurement scale for single-camera footage). **Register cadet** also takes **four photos: front (face), left side, right side and back**, from any connected camera (or from a file). They are stored only on this PC in `data\app\cadets\<id>\front.jpg, left.jpg, right.jpg, back.jpg`, and deleting a cadet deletes the photos. Can import names and photos from the old app's `cadets.db` (PINs are not imported). |
 | **History** | Saved results per cadet, every check of a selected result, a **score-over-time chart** (green = pass, red = not passed, dashed line = pass mark 80), and **Export CSV** with every check's result (opens in Excel). |
 | **Cameras** | Which camera is front, side, back or corner, with live previews. See below. |
+| **Record footage** | Records **all four cameras at once**, in sync, to build the drill dataset for training. Choose the drill, the cadet (or whole squad), notes and the folder, then press *Connect cameras* and *Start recording*. Each take is saved as `Dataset\<Drill>\take_N\front.mp4, side.mp4, back.mp4, corner.mp4`, the same layout as the shared footage, so the Evaluate page and `scripts\inventory_footage.py` read it directly. It also writes `take.json` (drill, cadet, instructor, time, cameras, frame counts) and per-camera frame timestamps. A take is never overwritten, a file is only named `.mp4` once it is closed properly, and recording refuses to start with less than 2 GB free. |
 | **Calibration** | Once after mounting the cameras: put four markers at the corners of a measured rectangle on the parade ground, then click them in each camera's image (front-right, front-left, rear-left, rear-right). |
 | **Settings** | Instructor and unit; default cadet height; quick-march standard (unit 120, recruits 135, rifle units 140, NCC boys 116, NCC girls 110 paces/min); pose model; GPU or CPU. |
 
@@ -235,44 +238,30 @@ To finish, the project needs:
 
 ## Development
 
-Python 3.11+ (3.13 tested). On Windows prefer `setup_windows.ps1`. Elsewhere:
+Python 3.11+ (3.12 on the evaluation PC). Set up with `setup_windows.ps1`, then run the app, the tests, a command-line report, or the camera layout comparison:
 
-```bash
-python -m venv backend/venv
+```powershell
+backend\venv\Scripts\python -m desktop
 ```
 
-```bash
-backend/venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+```powershell
+backend\venv\Scripts\python -m pytest
 ```
 
-```bash
-backend/venv/bin/pip install -r requirements.txt
+```powershell
+backend\venv\Scripts\python scripts\evaluate_take.py "data\footage\Drill Footages\Dataset" --all
 ```
 
-Run the app, the tests, a command-line report, or the camera layout comparison:
-
-```bash
-backend/venv/bin/python -m desktop
+```powershell
+backend\venv\Scripts\python scripts\compare_camera_layouts.py
 ```
 
-```bash
-backend/venv/bin/python -m pytest
-```
-
-```bash
-backend/venv/bin/python scripts/evaluate_take.py "data/footage/Drill Footages/Dataset" --all
-```
-
-```bash
-backend/venv/bin/python scripts/compare_camera_layouts.py
-```
-
-On Linux the app needs Qt's system libraries (e.g. `libegl1`, `libxkbcommon0`). Tests run headless with `QT_QPA_PLATFORM=offscreen`.
+The GPU stack: PyTorch with CUDA 12.8 (for YOLO and the RTX 50-series), and `onnxruntime-gpu` 1.29 built for CUDA 12 (for RTMPose), which reuses PyTorch's CUDA and cuDNN libraries. Do not install the CUDA 13 build of onnxruntime-gpu: a second cuDNN in the same process crashes the app.
 
 ### Repository layout
 
 ```
-desktop/        desktop app (PySide6): pages, background workers, overlay, PDF report, logo
+desktop/        desktop app (PySide6): pages, background workers, overlay, PDF report, SDD and MDAS logos
 backend/
   media/        timestamped video/camera sources, audio alignment
   pose/         pose models, named joints, cache

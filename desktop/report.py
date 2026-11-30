@@ -25,6 +25,29 @@ def _png_data_uri(image_bgr: np.ndarray, max_w: int = 320) -> str:
     return "data:image/png;base64," + bytes(data.toBase64()).decode()
 
 
+ASSETS = Path(__file__).resolve().parent / "assets"
+ORG_NAME = "Simulation Development Division (SDD), MCEME"
+
+
+def _file_data_uri(path: Path) -> str:
+    import base64
+
+    return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode() if path.exists() else ""
+
+
+def _header() -> str:
+    sdd, mdas = _file_data_uri(ASSETS / "sdd_logo.png"), _file_data_uri(ASSETS / "logo.png")
+    left = f"<img src='{sdd}' height='64'/>" if sdd else ""
+    right = f"<img src='{mdas}' height='64'/>" if mdas else ""
+    return (
+        "<table width='100%' style='margin-bottom:6px'><tr>"
+        f"<td width='70'>{left}</td>"
+        f"<td style='text-align:center'><b style='font-size:11pt;letter-spacing:1px'>{ORG_NAME.upper()}</b><br/>"
+        "<span style='color:#555'>SDD-MDAS · Military Drill Analysis System</span></td>"
+        f"<td width='70' style='text-align:right'>{right}</td></tr></table><hr/>"
+    )
+
+
 def build_html(
     *, cadet: str, unit: str, instructor: str, position: str, score: float | None, verdict: str,
     detected: str, source: str, rules: list[dict], snapshots: dict[str, np.ndarray],
@@ -46,6 +69,7 @@ def build_html(
     score_txt = "–" if score is None else f"{score:.0f}"
     return f"""
 <html><body style="font-family:'Segoe UI',sans-serif;font-size:10pt">
+{_header()}
 <h2 style="margin:0">Drill Evaluation Report</h2>
 <p style="color:#555;margin-top:2px">{datetime.now():%d %b %Y, %H:%M}</p>
 <table cellpadding="4" style="margin-bottom:8px">
@@ -63,6 +87,7 @@ def build_html(
 (about ±10%) without floor-calibrated cameras. "INSTRUCTOR" items cannot be judged by camera. "NO VIEW" means no camera
 had a clear view of that body part. Salute checks marked "standard practice" are not spelled out in the précis and should be
 confirmed by the instructor.</p>
+<p style="color:#666;font-size:8pt;text-align:center">{ORG_NAME} — Automated drill evaluation</p>
 </body></html>"""
 
 

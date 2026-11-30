@@ -21,9 +21,10 @@ from backend.store.db import Store
 from desktop.pages.cadets import CadetsPage
 from desktop.pages.calibration import CalibrationPage
 from desktop.pages.cameras import CamerasPage
-from desktop.pages.dashboard import LOGO, DashboardPage, gpu_name
+from desktop.pages.dashboard import LOGO, ORG_NAME, SDD_LOGO, DashboardPage, gpu_name
 from desktop.pages.evaluate import EvaluatePage
 from desktop.pages.history import HistoryPage
+from desktop.pages.record import RecordPage
 from desktop.pages.settings_page import SettingsPage
 from desktop.pages.squad import SquadPage
 from desktop.settings import Settings, data_dir
@@ -37,6 +38,7 @@ PAGES = (
     ("cadets", "☰   Cadets", "Ctrl+4"),
     ("history", "↗   History", "Ctrl+5"),
     ("cameras", "◉   Cameras", "Ctrl+6"),
+    ("record", "●   Record footage", "Ctrl+9"),
     ("calibration", "⌖   Calibration", "Ctrl+7"),
     ("settings", "⚙   Settings", "Ctrl+8"),
 )
@@ -47,7 +49,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = settings or Settings.load()
         self.store = store or Store(data_dir() / "drill.db")
-        self.setWindowTitle("Military Drill Evaluation")
+        self.setWindowTitle("SDD-MDAS — Military Drill Evaluation · " + ORG_NAME)
         self.resize(1440, 880)
 
         central = QWidget()
@@ -61,15 +63,22 @@ class MainWindow(QMainWindow):
         side = QVBoxLayout(sidebar)
         side.setContentsMargins(0, 16, 0, 12)
         side.setSpacing(2)
-        if Path(LOGO).exists():
-            logo = QLabel()
-            logo.setPixmap(QPixmap(str(LOGO)).scaled(84, 84, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-            logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            side.addWidget(logo)
+        logos = QHBoxLayout()
+        logos.setSpacing(10)
+        logos.addStretch(1)
+        for path, size, tip in ((SDD_LOGO, 72, ORG_NAME), (LOGO, 80, "Military Drill Analysis System")):
+            if Path(path).exists():
+                logo = QLabel()
+                logo.setToolTip(tip)
+                logo.setPixmap(QPixmap(str(path)).scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                logos.addWidget(logo)
+        logos.addStretch(1)
+        side.addLayout(logos)
         app_title = QLabel("Drill Evaluation")
         app_title.setObjectName("AppTitle")
         app_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        subtitle = QLabel("Foot drill · Drill précis")
+        subtitle = QLabel("SDD · MCEME\nFoot drill · Drill précis")
         subtitle.setObjectName("AppSubtitle")
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         side.addWidget(app_title)
@@ -79,19 +88,21 @@ class MainWindow(QMainWindow):
         self.dashboard = DashboardPage(self.store, self.settings)
         self.evaluate = EvaluatePage(self.store, self.settings)
         self.squad = SquadPage(self.store, self.settings)
-        self.cadets = CadetsPage(self.store, self.settings.default_height_cm)
+        self.cadets = CadetsPage(self.store, self.settings.default_height_cm, self.settings)
         self.history = HistoryPage(self.store)
         self.cameras = CamerasPage(self.settings)
+        self.record = RecordPage(self.store, self.settings)
         self.calibration = CalibrationPage(self.settings)
         self.settings_page = SettingsPage(self.settings)
         self.page_widgets = {
             "dashboard": self.dashboard, "evaluate": self.evaluate, "squad": self.squad, "cadets": self.cadets,
-            "history": self.history, "cameras": self.cameras, "calibration": self.calibration, "settings": self.settings_page,
+            "history": self.history, "cameras": self.cameras, "record": self.record, "calibration": self.calibration, "settings": self.settings_page,
         }  # fmt: skip
         self.page_names = [name for name, _, _ in PAGES]
 
         self.cadets.changed.connect(self.evaluate.refresh_cadets)
         self.cadets.changed.connect(self.history.refresh)
+        self.cadets.changed.connect(self.record.refresh_cadets)
         self.evaluate.saved.connect(self.history.refresh)
         self.dashboard.navigate.connect(self.show_page_named)
         self.cameras.saved.connect(self._update_footer)
@@ -157,5 +168,6 @@ class MainWindow(QMainWindow):
         self.evaluate.shutdown()
         self.squad.shutdown()
         self.cameras.shutdown()
+        self.record.shutdown()
         self.store.close()
         super().closeEvent(event)
