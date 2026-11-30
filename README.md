@@ -157,6 +157,17 @@ Pose estimation and camera capture never run on the window's thread. `TakeWorker
 
 ---
 
+### Pose model choice and accuracy
+
+Measured on the shared footage on the RTX 5070:
+
+| Model (Settings → Pose model) | Speed | Result on the 11 evaluable takes |
+|---|---|---|
+| RTMPose-m, *Balanced* (default) | 31 ms per frame | 6 PASS; Savdhan 96, Vishram 92, Samne/Dayne Salute 95 |
+| RTMPose-x, *Most accurate* | 52 ms per frame | 6 PASS; Vishram 95, but feet angles less stable and one march take not evaluable |
+
+The larger model is not better overall on this footage, so Balanced stays the default. Live mode smooths the drawn skeleton with a One-Euro filter (steady when still, no lag when moving); measurements always use the unsmoothed poses, taken as medians over the hold.
+
 ## Verdicts and how scoring works
 
 Each check is scored on a sliding scale: **100** at the ideal value (the middle of a two-sided target, or one tolerance inside a one-sided limit), falling smoothly to **85** at the edge of the target, then linearly to **0** one tolerance outside it. So two cadets who both pass a check still get different scores if one is closer to ideal. A check is PASS inside its target, CLOSE within half a tolerance outside it, and FAIL beyond that. A check no camera could see is **NO VIEW**, never a guess. Checks a camera cannot judge (fists closed, eyes front) are listed for the **instructor**.

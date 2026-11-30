@@ -60,3 +60,27 @@ def test_cadet_photos_round_trip(tmp_path):
     assert thumbnail_jpeg(img)[:2] == b"\xff\xd8"
     delete_photos(tmp_path, 7)
     assert photo_count(tmp_path, 7) == 0
+
+
+def test_pose_smoother_removes_jitter_but_follows_motion():
+    from backend.pose.skeleton import SCHEMAS, Pose
+    from backend.pose.smoothing import PoseSmoother
+
+    n = len(SCHEMAS["halpe26"]) if isinstance(SCHEMAS, dict) else 26
+    rng = np.random.default_rng(1)
+    base = np.column_stack([rng.uniform(100, 300, n), np.linspace(50, 550, n), np.full(n, 0.9)])
+    smoother = PoseSmoother()
+    raw_err, smooth_err = [], []
+    for i in range(60):  # still cadet, 3 px jitter
+        kp = base.copy()
+        kp[:, :2] += rng.normal(0, 3, (n, 2))
+        out = smoother(Pose(kp, "halpe26", np.array([0, 0, 400, 600.0]), 0.9), i / 30)
+        if i > 10:
+            raw_err.append(np.abs(kp[:, :2] - base[:, :2]).mean())
+            smooth_err.append(np.abs(out.keypoints[:, :2] - base[:, :2]).mean())
+    assert np.mean(smooth_err) < 0.6 * np.mean(raw_err)
+    moved = base.copy()
+    moved[:, 0] += 120  # a fast, large move is followed within a few frames
+    for i in range(60, 70):
+        out = smoother(Pose(moved, "halpe26", np.array([0, 0, 400, 600.0]), 0.9), i / 30)
+    assert np.abs(out.keypoints[:, 0] - moved[:, 0]).mean() < 6

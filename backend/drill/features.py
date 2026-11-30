@@ -20,7 +20,10 @@ import numpy as np
 from backend.pose.skeleton import Pose
 
 DEFAULT_HEIGHT_CM = 172.0
-FOOT_LENGTH_RATIO = 0.15  # heel-to-toe foot length as a fraction of standing height (adult average)
+# Heel-to-big-toe keypoint distance as a fraction of standing height. Measured with
+# the side camera on the shared footage (Savdhan, Vishram, Aaram Se: 0.11-0.13); used
+# when no side camera sees the cadet's feet (see ``profile_foot_ratio``).
+FOOT_LENGTH_RATIO = 0.125
 
 
 class Facing(str, Enum):
@@ -70,7 +73,22 @@ def _from_vertical(lower: np.ndarray, upper: np.ndarray) -> float:
     return abs(math.degrees(math.atan2(abs(d[0]), abs(d[1]) + 1e-9)))
 
 
-def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM) -> dict[str, float]:
+def profile_foot_ratio(poses: list[Pose], min_samples: int = 10) -> float | None:
+    """This cadet's foot length (heel to big toe) as a fraction of height, measured
+    where it is not foreshortened: by a camera that sees the cadet from the side."""
+    ratios = []
+    for p in poses:
+        if p.height_px <= 0 or facing(p) != Facing.PROFILE:
+            continue
+        for side in ("left", "right"):
+            if p.has(f"{side}_heel", f"{side}_big_toe"):
+                ratios.append(float(np.linalg.norm(p.xy(f"{side}_big_toe") - p.xy(f"{side}_heel"))) / p.height_px)
+    if len(ratios) < min_samples:
+        return None
+    return float(np.clip(np.median(ratios), 0.09, 0.17))
+
+
+def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM, foot_ratio: float | None = None) -> dict[str, float]:
     """All features measurable from this pose. Missing joints -> feature absent."""
     f: dict[str, float] = {}
     view = facing(p)
@@ -150,9 +168,9 @@ def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM) -> dict[str, float]:
             # angle between the two feet *in the image* is far too wide: a correct 30°
             # "V" shows as 50-60°. The sideways part of each foot is not foreshortened,
             # though: it is foot length × sin(turn-out). With foot length taken from
-            # the cadet's height, each foot's turn-out is asin(sideways / length), and
+            # the side camera (or the cadet's height), each foot's turn-out is asin(sideways / length), and
             # the angle between the feet is the sum (toes turned in counts negative).
-            foot_px = FOOT_LENGTH_RATIO * p.height_px
+            foot_px = (foot_ratio or FOOT_LENGTH_RATIO) * p.height_px
             out_left = float(np.clip(lf[0] / foot_px, -1.0, 1.0))  # cadet's left = image right
             out_right = float(np.clip(-rf[0] / foot_px, -1.0, 1.0))
             f["feet_angle_deg"] = math.degrees(math.asin(out_left) + math.asin(out_right))

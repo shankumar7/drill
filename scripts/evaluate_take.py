@@ -18,6 +18,9 @@ from backend.drill.evaluator import evaluate, main_result  # noqa: E402
 from backend.drill.rules import Position  # noqa: E402
 from backend.drill.take import EXPECTED_POSITION, load_take  # noqa: E402
 from backend.pose.estimators import PoseCache, create_estimator  # noqa: E402
+from desktop.settings import data_dir  # noqa: E402
+
+SUMMARY: list[str] = []
 
 ICON = {"pass": "PASS", "marginal": "MARG", "fail": "FAIL", "not_evaluable": " -- ", "not_measurable": "INST"}
 
@@ -35,6 +38,11 @@ def report(take_dir: Path, estimator, cache, position: Position | None, height: 
     detected = best.detected.value if best.detected else "?"
     if expected and best.detected and best.detected != expected and not (expected == Position.AARAM_SE and best.detected == Position.VISHRAM):
         print(f"  WARNING: commanded {expected.value}, but the cadet appears to be in {detected}")
+    SUMMARY.append(
+        f"{take_dir.parent.name + '/' + take_dir.name:40} {detected:12} "
+        f"{'–' if best.score is None else f'{best.score:5.1f}'}  {best.verdict:15} "
+        f"fails: {', '.join(r.rule.id for r in best.rules if r.status == 'fail') or '-'}"
+    )
     print(
         f"  {best.title}: hold {best.hold.start:.1f}-{best.hold.end:.1f}s, looks like {detected}, "
         f"score {'–' if best.score is None else f'{best.score:.0f}'} -> {best.verdict}"
@@ -51,10 +59,11 @@ def main() -> None:
     parser.add_argument("--height", type=float, default=172.0, help="cadet height in cm (sets the scale)")
     parser.add_argument("--model", default="auto", help="auto | rtmpose | yolo")
     parser.add_argument("--weights", default="yolo11m-pose.pt")
+    parser.add_argument("--mode", default="balanced", help="RTMPose size: lightweight | balanced | performance")
     args = parser.parse_args()
 
-    estimator = create_estimator(args.model, weights=args.weights)
-    cache = PoseCache(Path("data/cache/pose"))
+    estimator = create_estimator(args.model, weights=args.weights, mode=args.mode)
+    cache = PoseCache(data_dir() / "cache" / "pose")  # shared with the app
     position = Position(args.position) if args.position else None
     if args.all:
         takes = sorted(t for t in args.path.glob("*/take_*") if t.parent.name.lower() in EXPECTED_POSITION)
@@ -62,6 +71,9 @@ def main() -> None:
         takes = [args.path]
     for take in takes:
         report(take, estimator, cache, position, args.height)
+    if len(takes) > 1:
+        print(f"\n## Summary ({estimator.name})")
+        print("\n".join(SUMMARY))
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from backend.drill.features import DEFAULT_HEIGHT_CM, Facing, compute, facing
+from backend.drill.features import DEFAULT_HEIGHT_CM, Facing, compute, facing, profile_foot_ratio
 from backend.drill.rules import ESSENTIAL, POSITION_TITLES, RULES, Position, Rule
 from backend.pose.skeleton import Pose
 
@@ -208,9 +208,10 @@ def find_holds(
 
 def _medians(observations: list[Observation], height_cm: float) -> dict[str, dict[Facing, list[float]]]:
     values: dict[str, dict[Facing, list[float]]] = defaultdict(lambda: defaultdict(list))
+    foot_ratio = profile_foot_ratio([o.pose for o in observations])  # the cadet's own foot length
     for o in observations:
         view = facing(o.pose)
-        for name, value in compute(o.pose, height_cm).items():
+        for name, value in compute(o.pose, height_cm, foot_ratio).items():
             values[name][view].append(value)
     return values
 

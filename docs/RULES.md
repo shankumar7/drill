@@ -39,7 +39,7 @@ Checks marked *standard practice* are not spelled out in the précis available t
 | Fists naturally closed | mutthi kudrati taur par bandh | instructor | – | – | LO 1.1.1 para 17 |
 | Eyes to the front | nigah samne | instructor | – | – | LO 1.1.1 para 17 |
 
-*Feet at 30°* is measured in the front view. There the feet point roughly at the camera and look far shorter than they are, so the angle between them in the picture is much too wide (a correct 30° V shows as 50–60°). The app instead measures how far each toe turns sideways, compared with the foot's real length (15% of the cadet's height), and adds the two turn-outs.
+*Feet at 30°* is measured in the front view. There the feet point roughly at the camera and look far shorter than they are, so the angle between them in the picture is much too wide (a correct 30° V shows as 50–60°). The app instead measures how far each toe turns sideways, compared with the foot's real length, and adds the two turn-outs. The foot length is measured on the cadet by the side camera, where the foot is seen at full length; without a side camera it is taken as 12.5% of the cadet's height (the value measured on the shared footage).
 
 ## Vishram (Stand at ease)
 

@@ -19,6 +19,7 @@ from backend.drill.evaluator import Observation, evaluate, main_result
 from backend.drill.take import follow_subject, load_take
 from backend.media.sources import LiveCameraSource
 from backend.pose.estimators import PoseCache, create_estimator
+from backend.pose.smoothing import PoseSmoother
 from desktop.settings import Settings, data_dir
 
 _estimator = None
@@ -141,6 +142,7 @@ class LiveWorker(QThread):
             history: deque[Observation] = deque()
             last_eval = 0.0
             last_box: dict[str, tuple[float, object]] = {}  # view -> (time seen, bbox)
+            smoothers = {view: PoseSmoother() for view in sources}  # steady live skeleton
             while not self._stop.is_set():
                 shown = {}
                 latest = {view: src.latest() for view, src in sources.items()}
@@ -154,7 +156,8 @@ class LiveWorker(QThread):
                     subject = follow_subject(poses[view], previous)
                     if subject is not None:
                         last_box[view] = (frame.timestamp, subject.bbox)
-                        history.append(Observation(frame.timestamp, view, subject))
+                        history.append(Observation(frame.timestamp, view, subject))  # raw pose for measuring
+                        subject = smoothers[view](subject, frame.timestamp)  # smoothed pose for drawing
                     shown[view] = (frame.image, subject)
                 if shown:
                     self.frames.emit(shown)
