@@ -10,6 +10,7 @@ import threading
 import time
 import traceback
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
@@ -40,6 +41,29 @@ def get_estimator(settings: Settings):
             _estimator = create_estimator(settings.pose_model, **kwargs)
             _estimator_key = key
     return _estimator
+
+
+class ModelWarmup(QThread):
+    """Load the pose model and run it once on a blank frame when the app opens, so the
+    first evaluation starts at once instead of pausing to load weights and CUDA kernels."""
+
+    ready = Signal(str)  # model name
+    failed = Signal(str)
+
+    def __init__(self, settings: Settings) -> None:
+        super().__init__()
+        self.settings = settings
+
+    def run(self) -> None:
+        try:
+            import numpy as np
+
+            estimator = get_estimator(self.settings)
+            estimator(np.zeros((480, 640, 3), dtype=np.uint8))
+            self.ready.emit(estimator.name)
+        except Exception as exc:  # the first evaluation will retry and show the error
+            traceback.print_exc()
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
 class TakeWorker(QThread):
@@ -103,6 +127,7 @@ class LiveWorker(QThread):
 
     def run(self) -> None:
         sources: dict[str, LiveCameraSource] = {}
+        pool = ThreadPoolExecutor(max_workers=max(len(self.cameras), 1), thread_name_prefix="live-pose")
         try:
             if not self.cameras:
                 raise RuntimeError("No cameras assigned. Choose them on the Cameras page.")
@@ -118,14 +143,15 @@ class LiveWorker(QThread):
             last_box: dict[str, tuple[float, object]] = {}  # view -> (time seen, bbox)
             while not self._stop.is_set():
                 shown = {}
-                for view, src in sources.items():
-                    frame = src.latest()
-                    if frame is None:
-                        continue
+                latest = {view: src.latest() for view, src in sources.items()}
+                latest = {view: frame for view, frame in latest.items() if frame is not None}
+                # estimate every camera's newest frame at the same time
+                poses = dict(zip(latest, pool.map(lambda f: estimator(f.image), latest.values())))
+                for view, frame in latest.items():
                     seen = last_box.get(view)
                     # follow the same cadet; re-pick only after 1 s out of view
                     previous = seen[1] if seen and frame.timestamp - seen[0] < 1.0 else None
-                    subject = follow_subject(estimator(frame.image), previous)
+                    subject = follow_subject(poses[view], previous)
                     if subject is not None:
                         last_box[view] = (frame.timestamp, subject.bbox)
                         history.append(Observation(frame.timestamp, view, subject))
@@ -145,5 +171,6 @@ class LiveWorker(QThread):
             traceback.print_exc()
             self.failed.emit(f"{type(exc).__name__}: {exc}")
         finally:
+            pool.shutdown(wait=True)
             for src in sources.values():
                 src.close()

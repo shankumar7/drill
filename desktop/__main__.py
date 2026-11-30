@@ -8,7 +8,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from desktop.main_window import MainWindow
-from desktop.theme import STYLE
+from desktop.theme import STYLE, light_palette
 
 
 def main() -> int:
@@ -16,6 +16,7 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Drill Evaluation")
     app.setStyle("Fusion")
+    app.setPalette(light_palette())
     app.setStyleSheet(STYLE)
     app.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "logo.png")))
     window = MainWindow()

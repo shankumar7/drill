@@ -79,4 +79,42 @@ QScrollBar:vertical {{ background: transparent; width: 10px; }}
 QScrollBar::handle:vertical {{ background: {BORDER}; border-radius: 5px; min-height: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
 QCheckBox::indicator {{ width: 16px; height: 16px; }}
+
+/* Dialogs, message boxes and drop-down lists: always light background, dark text,
+   so they stay readable when the operating system is in dark mode. */
+QDialog, QMessageBox, QInputDialog, QFileDialog {{ background: {PANEL}; }}
+QMessageBox QLabel, QDialog QLabel {{ color: {INK}; font-size: 11pt; }}
+QMessageBox QPushButton, QDialog QPushButton {{ min-width: 80px; padding: 7px 16px; font-size: 10.5pt; }}
+QComboBox {{ color: {INK}; }}
+QComboBox QAbstractItemView, QListView, QTreeView, QListWidget {{
+    background: white; color: {INK}; border: 1px solid {BORDER};
+    selection-background-color: {OLIVE}; selection-color: white; outline: 0;
+}}
+QComboBox QAbstractItemView::item {{ min-height: 26px; padding: 2px 8px; }}
+QMenu {{ background: white; color: {INK}; border: 1px solid {BORDER}; padding: 4px; }}
+QMenu::item {{ padding: 6px 22px; }}
+QMenu::item:selected {{ background: {OLIVE}; color: white; }}
+QLineEdit, QDoubleSpinBox, QSpinBox, QTextEdit, QPlainTextEdit {{ color: {INK}; }}
+QLineEdit::placeholder {{ color: {MUTED}; }}
+QTableWidget {{ color: {INK}; }}
 """
+
+
+def light_palette():
+    """A fixed light palette: Qt otherwise copies the system's dark-mode colours into
+    dialogs and pop-up lists, which gives dark text on a dark background."""
+    from PySide6.QtGui import QColor, QPalette
+
+    p = QPalette()
+    roles = {
+        QPalette.Window: PANEL, QPalette.WindowText: INK, QPalette.Base: "#ffffff",
+        QPalette.AlternateBase: "#faf8f2", QPalette.Text: INK, QPalette.Button: "#ffffff",
+        QPalette.ButtonText: INK, QPalette.ToolTipBase: INK, QPalette.ToolTipText: "#ffffff",
+        QPalette.Highlight: OLIVE, QPalette.HighlightedText: "#ffffff",
+        QPalette.PlaceholderText: MUTED, QPalette.BrightText: "#ffffff",
+    }
+    for role, colour in roles.items():
+        p.setColor(role, QColor(colour))
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
+        p.setColor(QPalette.Disabled, role, QColor("#a0a39a"))
+    return p

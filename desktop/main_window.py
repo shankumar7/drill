@@ -27,6 +27,7 @@ from desktop.pages.history import HistoryPage
 from desktop.pages.settings_page import SettingsPage
 from desktop.pages.squad import SquadPage
 from desktop.settings import Settings, data_dir
+from desktop.workers import ModelWarmup
 
 # name, sidebar label (with icon), keyboard shortcut
 PAGES = (
@@ -116,13 +117,26 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.pages, 1)
         self.setCentralWidget(central)
         self.evaluate.refresh_cadets()
+        self.model_status = "Pose model: loading…"
         self._update_footer()
         self.show_page(0)
+
+        # load the pose model in the background so the first evaluation is instant
+        self.warmup = ModelWarmup(self.settings)
+        self.warmup.ready.connect(lambda name: self._set_model_status(f"Pose model ready ({name.split(':')[0]})"))
+        self.warmup.failed.connect(lambda _msg: self._set_model_status("Pose model: will load on first evaluation"))
+        self.warmup.start()
+
+    def _set_model_status(self, text: str) -> None:
+        self.model_status = text
+        self._update_footer()
 
     def _update_footer(self) -> None:
         gpu = gpu_name()
         cams = sum(1 for d in self.settings.cameras.values() if d.strip())
-        self.footer.setText(f"{'● GPU: ' + gpu if gpu else '● CPU mode'}\n{cams} camera(s) assigned")
+        self.footer.setText(
+            f"{'● GPU: ' + gpu if gpu else '● CPU mode'}\n{cams} camera(s) assigned\n{self.model_status}"
+        )
 
     def show_page_named(self, name: str) -> None:
         self.show_page(self.page_names.index(name))
@@ -139,6 +153,7 @@ class MainWindow(QMainWindow):
             self.dashboard.refresh()
 
     def closeEvent(self, event) -> None:  # noqa: N802
+        self.warmup.wait(5000)
         self.evaluate.shutdown()
         self.squad.shutdown()
         self.cameras.shutdown()

@@ -8,6 +8,7 @@ instructors walking through the frame are ignored.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -172,8 +173,16 @@ def load_take(path: str | Path, estimator: PoseEstimator, cache: PoseCache | Non
         cap = cv2.VideoCapture(str(video))
         fps[view] = cap.get(cv2.CAP_PROP_FPS) or 30.0
         cap.release()
-        frames = poses_for_video(video, estimator, cache, progress=(lambda i, n, v=view: progress(v, i, n)) if progress else None)
-        for index, pose in main_subject(frames).items():
+
+    def run_view(view: str) -> dict:
+        report = (lambda i, n, v=view: progress(v, i, n)) if progress else None
+        return main_subject(poses_for_video(videos[view], estimator, cache, progress=report))
+
+    # The camera views are independent: decode and estimate them at the same time.
+    with ThreadPoolExecutor(max_workers=len(videos), thread_name_prefix="pose-view") as pool:
+        subjects = dict(zip(videos, pool.map(run_view, videos)))
+    for view, subject in subjects.items():
+        for index, pose in subject.items():
             observations.append(Observation(index / fps[view] + offsets[view], view, pose))
     observations.sort(key=lambda o: o.t)
     return Take(path, videos, offsets, fps, observations, aligned)

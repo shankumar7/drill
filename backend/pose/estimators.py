@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
 from pathlib import Path
 from typing import Protocol
 
@@ -62,13 +63,25 @@ class YoloPoseEstimator:
         from ultralytics import YOLO
 
         self.device = device or best_device()
-        self.model = YOLO(weights)
+        self.weights = weights
+        self.model = YOLO(weights)  # loads (and if needed downloads) the weights once, up front
+        self._local = threading.local()
+        self._local.model = self.model
         self.conf = conf
         self.imgsz = imgsz
         self.name = f"yolo:{Path(weights).stem}"
 
+    def _thread_model(self):
+        # Ultralytics models are not thread-safe, so each camera thread gets its own copy.
+        model = getattr(self._local, "model", None)
+        if model is None:
+            from ultralytics import YOLO
+
+            model = self._local.model = YOLO(self.weights)
+        return model
+
     def __call__(self, image: np.ndarray) -> list[Pose]:
-        result = self.model.predict(
+        result = self._thread_model().predict(
             image, conf=self.conf, imgsz=self.imgsz, device=self.device, verbose=False
         )[0]
         if result.keypoints is None or result.boxes is None:
