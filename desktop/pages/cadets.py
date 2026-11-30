@@ -204,6 +204,9 @@ class CadetDialog(QDialog):
             QMessageBox.warning(self, "Name required", "Enter the cadet's name.")
             return
         missing = [SIDE_TITLES[s] for s, slot in self.slots.items() if slot.image is None]
+        if missing and self.settings.require_all_photos:
+            QMessageBox.warning(self, "Photos required", f"Take all four photos first. Missing: {', '.join(missing)}.")
+            return
         if missing and QMessageBox.question(
             self, "Photos missing", f"No photo yet for: {', '.join(missing)}.\n\nSave the cadet anyway?"
         ) != QMessageBox.StandardButton.Yes:  # fmt: skip

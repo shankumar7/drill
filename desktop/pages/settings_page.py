@@ -1,29 +1,75 @@
-"""Settings page."""
+"""Settings page: organised in tabs, with live system information and data tools."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+import os
+import shutil
+import zipfile
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
-    QGroupBox,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
+    QSpinBox,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from backend.drill.march import PACE_RATES
-from desktop.settings import Settings, data_dir
+from desktop.settings import PROJECT_DIR, Settings, data_dir
 
-try:
-    import torch
+RESOLUTIONS = ("1280x720", "1920x1080", "640x480")
+DEFAULT_RECORDINGS = PROJECT_DIR / "data" / "footage" / "Recordings"
 
-    _GPU = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
-except Exception:  # pragma: no cover
-    _GPU = None
+
+def _folder_size_mb(path: Path) -> float:
+    if not path.exists():
+        return 0.0
+    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file()) / 1e6
+
+
+def system_info() -> list[tuple[str, str]]:
+    """What the evaluation PC is running on, for the System tab."""
+    rows: list[tuple[str, str]] = []
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            props = torch.cuda.get_device_properties(0)
+            rows.append(("GPU", f"{props.name} ({props.total_memory / 2**30:.0f} GB)"))
+            rows.append(("CUDA (PyTorch)", f"{torch.version.cuda}, cuDNN {torch.backends.cudnn.version()}"))
+        else:
+            rows.append(("GPU", "none found: running on the CPU (much slower)"))
+        rows.append(("PyTorch", torch.__version__))
+    except Exception as exc:  # pragma: no cover
+        rows.append(("PyTorch", f"unavailable ({exc})"))
+    try:
+        import onnxruntime as ort
+
+        gpu = "CUDAExecutionProvider" in ort.get_available_providers()
+        rows.append(("ONNX Runtime (RTMPose)", f"{ort.__version__}, {'GPU' if gpu else 'CPU only'}"))
+    except Exception:  # pragma: no cover
+        rows.append(("ONNX Runtime (RTMPose)", "not installed"))
+    try:
+        import PySide6
+
+        rows.append(("Qt (PySide6)", PySide6.__version__))
+    except Exception:  # pragma: no cover
+        pass
+    usage = shutil.disk_usage(PROJECT_DIR)
+    rows.append(("Free disk space", f"{usage.free / 1e9:.0f} GB of {usage.total / 1e9:.0f} GB"))
+    return rows
 
 
 class SettingsPage(QWidget):
@@ -32,80 +78,322 @@ class SettingsPage(QWidget):
     def __init__(self, settings: Settings) -> None:
         super().__init__()
         self.settings = settings
+        self._loading = False
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 16, 20, 16)
         title = QLabel("Settings")
         title.setObjectName("PageTitle")
         root.addWidget(title)
 
-        general = QGroupBox("General")
-        g = QFormLayout(general)
-        self.instructor = QLineEdit(settings.instructor)
-        self.unit = QLineEdit(settings.unit)
+        self.tabs = QTabWidget()
+        self.tabs.setMaximumWidth(1000)
+        self.tabs.addTab(self._general_tab(), "General")
+        self.tabs.addTab(self._evaluation_tab(), "Evaluation")
+        self.tabs.addTab(self._model_tab(), "Pose model")
+        self.tabs.addTab(self._recording_tab(), "Recording && photos")
+        self.tabs.addTab(self._data_tab(), "Data && system")
+        root.addWidget(self.tabs, 1)
+
+        bar = QHBoxLayout()
+        self.save_btn = QPushButton("Save settings")
+        self.save_btn.setObjectName("Primary")
+        self.save_btn.setShortcut("Ctrl+S")
+        self.save_btn.clicked.connect(self._save)
+        self.revert_btn = QPushButton("Undo changes")
+        self.revert_btn.clicked.connect(self._load_values)
+        defaults = QPushButton("Restore defaults")
+        defaults.setToolTip("Resets evaluation, model and recording settings. Cameras, instructor and unit are kept.")
+        defaults.clicked.connect(self._defaults)
+        self.status = QLabel("")
+        self.status.setObjectName("Muted")
+        bar.addWidget(self.save_btn)
+        bar.addWidget(self.revert_btn)
+        bar.addWidget(defaults)
+        bar.addWidget(self.status, 1)
+        root.addLayout(bar)
+
+        self._load_values()
+        for w in self.findChildren(QLineEdit) + self.findChildren(QComboBox):
+            (w.textChanged if isinstance(w, QLineEdit) else w.currentIndexChanged).connect(self._changed)
+        for w in self.findChildren(QDoubleSpinBox) + self.findChildren(QSpinBox):
+            w.valueChanged.connect(self._changed)
+        for w in self.findChildren(QCheckBox):
+            w.toggled.connect(self._changed)
+        self._set_dirty(False)
+
+    # ------------------------------------------------------------------ tabs
+    @staticmethod
+    def _page() -> tuple[QWidget, QFormLayout]:
+        page = QWidget()
+        form = QFormLayout(page)
+        form.setContentsMargins(16, 16, 16, 16)
+        form.setVerticalSpacing(12)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        return page, form
+
+    @staticmethod
+    def _hint(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("Muted")
+        label.setWordWrap(True)
+        return label
+
+    def _general_tab(self) -> QWidget:
+        page, form = self._page()
+        self.instructor = QLineEdit()
+        self.instructor.setPlaceholderText("e.g. Sub Maj R. Singh")
+        self.unit = QLineEdit()
+        self.unit.setPlaceholderText("e.g. 1 Coy, MCEME")
+        form.addRow("Instructor", self.instructor)
+        form.addRow("Unit", self.unit)
+        form.addRow(self._hint("Printed on every PDF report and saved with each evaluation."))
+        org = QLabel("Simulation Development Division (SDD), MCEME")
+        org.setStyleSheet("font-weight: 600;")
+        form.addRow("Organisation", org)
+        return page
+
+    def _evaluation_tab(self) -> QWidget:
+        page, form = self._page()
+        self.pass_mark = QSpinBox()
+        self.pass_mark.setRange(50, 100)
+        self.pass_mark.setSuffix(" / 100")
+        form.addRow("Pass mark", self.pass_mark)
+        form.addRow(self._hint("A cadet passes with at least this overall score and no failed check. Default 80."))
         self.height = QDoubleSpinBox()
         self.height.setRange(120, 220)
+        self.height.setDecimals(0)
         self.height.setSuffix(" cm")
-        self.height.setValue(settings.default_height_cm)
-        g.addRow("Instructor", self.instructor)
-        g.addRow("Unit", self.unit)
-        g.addRow("Default cadet height", self.height)
+        form.addRow("Default cadet height", self.height)
+        form.addRow(self._hint("Used when a cadet has no height on the roster; height sets the scale of every cm measurement."))
         self.pace = QComboBox()
         for label, rate in PACE_RATES.items():
             self.pace.addItem(label, rate)
-        self.pace.setCurrentIndex(max(self.pace.findData(int(settings.paces_per_min)), 0))
-        g.addRow("Quick-march standard", self.pace)
-        root.addWidget(general)
+        form.addRow("Quick-march standard", self.pace)
+        return page
 
-        model = QGroupBox("Pose model")
-        m = QFormLayout(model)
+    def _model_tab(self) -> QWidget:
+        page, form = self._page()
         self.model = QComboBox()
-        self.model.addItem("Automatic (RTMPose with feet if available, else YOLO11)", "auto")
+        self.model.addItem("Automatic (RTMPose with feet, else YOLO11)", "auto")
         self.model.addItem("RTMPose body + feet (heels and toes)", "rtmpose")
         self.model.addItem("YOLO11 pose (17 points, no heels/toes)", "yolo")
-        self.model.setCurrentIndex(max(self.model.findData(settings.pose_model), 0))
+        form.addRow("Model", self.model)
+        self.rtm_mode = QComboBox()
+        self.rtm_mode.addItem("Balanced (recommended)", "balanced")
+        self.rtm_mode.addItem("Most accurate (slower)", "performance")
+        self.rtm_mode.addItem("Fastest (less accurate)", "lightweight")
+        form.addRow("RTMPose accuracy", self.rtm_mode)
+        form.addRow(self._hint("Heel and toe points need RTMPose. 'Most accurate' downloads a larger model once and "
+                               "is still real-time on the RTX GPU; recorded takes are re-analysed with the new model."))
         self.weights = QComboBox()
         self.weights.setEditable(True)
-        self.weights.addItems(["yolo11m-pose.pt", "yolo11s-pose.pt", "yolo11n-pose.pt", "yolo11l-pose.pt"])
-        self.weights.setCurrentText(settings.yolo_weights)
+        self.weights.addItems(["yolo11m-pose.pt", "yolo11l-pose.pt", "yolo11x-pose.pt", "yolo11s-pose.pt", "yolo11n-pose.pt"])
+        form.addRow("YOLO weights", self.weights)
         self.device = QComboBox()
-        for label, value in (("Automatic", "auto"), ("NVIDIA GPU (CUDA)", "cuda"), ("CPU", "cpu")):
+        for label, value in (("Automatic (GPU when available)", "auto"), ("NVIDIA GPU (CUDA)", "cuda"), ("CPU", "cpu")):
             self.device.addItem(label, value)
-        self.device.setCurrentIndex(max(self.device.findData(settings.device), 0))
-        gpu = QLabel(f"GPU detected: {_GPU}" if _GPU else "No CUDA GPU detected: running on CPU (slower).")
-        gpu.setObjectName("Muted")
-        m.addRow("Model", self.model)
-        m.addRow("YOLO weights", self.weights)
-        m.addRow("Device", self.device)
-        m.addRow(gpu)
-        root.addWidget(model)
+        form.addRow("Run on", self.device)
+        return page
 
-        cams_note = QLabel("Cameras (which one is front, side, back or corner; rotation; mirroring) are set on the Cameras page.")
-        cams_note.setObjectName("Muted")
-        root.addWidget(cams_note)
+    def _recording_tab(self) -> QWidget:
+        page, form = self._page()
+        self.rec_dir = QLineEdit()
+        self.rec_dir.setPlaceholderText(str(DEFAULT_RECORDINGS))
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(self._browse_recordings)
+        row = QHBoxLayout()
+        row.addWidget(self.rec_dir, 1)
+        row.addWidget(browse)
+        form.addRow("Recordings folder", row)
+        self.rec_res = QComboBox()
+        self.rec_res.addItems(RESOLUTIONS)
+        form.addRow("Resolution", self.rec_res)
+        self.rec_fps = QSpinBox()
+        self.rec_fps.setRange(10, 60)
+        self.rec_fps.setSuffix(" fps")
+        form.addRow("Frame rate", self.rec_fps)
+        form.addRow(self._hint("1280×720 at 30 fps is about 1 GB per camera per 10 minutes. "
+                               "Higher resolution helps the model see feet and hands in squad shots."))
+        self.require_photos = QCheckBox("Require all four photos (front, left, right, back) to register a cadet")
+        form.addRow("Cadet photos", self.require_photos)
+        return page
 
-        save = QPushButton("Save settings")
-        save.setObjectName("Primary")
-        save.setMaximumWidth(220)
-        for group in (general, model):
-            group.setMaximumWidth(900)
-        save.clicked.connect(self._save)
-        root.addWidget(save)
-        where = QLabel(f"Data folder: {data_dir()}")
-        where.setObjectName("Muted")
-        root.addWidget(where)
-        self.status = QLabel("")
-        root.addWidget(self.status)
-        root.addStretch(1)
+    def _data_tab(self) -> QWidget:
+        page, form = self._page()
+        folder = QLabel(str(data_dir()))
+        folder.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        open_btn = QPushButton("Open")
+        open_btn.clicked.connect(lambda: os.startfile(str(data_dir())))
+        row = QHBoxLayout()
+        row.addWidget(folder, 1)
+        row.addWidget(open_btn)
+        form.addRow("Data folder", row)
+
+        backup = QPushButton("Back up data…")
+        backup.setToolTip("Database, cadet photos, calibration and settings in one .zip (pose cache and models are skipped).")
+        backup.clicked.connect(self._backup)
+        self.cache_label = QLabel("")
+        clear = QPushButton("Clear pose cache")
+        clear.clicked.connect(self._clear_cache)
+        tools = QHBoxLayout()
+        tools.addWidget(backup)
+        tools.addWidget(clear)
+        tools.addWidget(self.cache_label, 1)
+        form.addRow("Data tools", tools)
+        form.addRow(self._hint("The pose cache stores the model's results for recorded videos, so a take is analysed only "
+                               "once. Clearing it frees space; takes are re-analysed on their next evaluation."))
+
+        self.info_form = QFormLayout()
+        info_box = QWidget()
+        info_box.setLayout(self.info_form)
+        form.addRow(QLabel("<b>System</b>"))
+        form.addRow(info_box)
+        refresh = QPushButton("Refresh")
+        refresh.clicked.connect(self._refresh_system)
+        refresh.setMaximumWidth(140)
+        form.addRow("", refresh)
+        self._refresh_system()
+        return page
+
+    # ------------------------------------------------------------------ values
+    def _load_values(self) -> None:
+        s = self.settings
+        self._loading = True
+        self.instructor.setText(s.instructor)
+        self.unit.setText(s.unit)
+        self.pass_mark.setValue(int(round(s.pass_mark)))
+        self.height.setValue(s.default_height_cm)
+        self.pace.setCurrentIndex(max(self.pace.findData(int(s.paces_per_min)), 0))
+        self.model.setCurrentIndex(max(self.model.findData(s.pose_model), 0))
+        self.rtm_mode.setCurrentIndex(max(self.rtm_mode.findData(s.rtm_mode), 0))
+        self.weights.setCurrentText(s.yolo_weights)
+        self.device.setCurrentIndex(max(self.device.findData(s.device), 0))
+        self.rec_dir.setText(s.recordings_dir)
+        self.rec_res.setCurrentText(s.record_resolution)
+        self.rec_fps.setValue(int(s.record_fps))
+        self.require_photos.setChecked(bool(s.require_all_photos))
+        self._loading = False
+        self._set_dirty(False)
+
+    def _changed(self, *_args) -> None:
+        if not self._loading:
+            self._set_dirty(True)
+
+    def _set_dirty(self, dirty: bool) -> None:
+        self.dirty = dirty
+        self.save_btn.setEnabled(dirty)
+        self.revert_btn.setEnabled(dirty)
+        if dirty:
+            self.status.setText("● Unsaved changes")
+            self.status.setStyleSheet("color: #b36b00; font-weight: 600;")
 
     def _save(self) -> None:
+        if self.device.currentData() == "cuda" and not any(k == "GPU" and "none" not in v for k, v in system_info()):
+            QMessageBox.warning(self, "No GPU", "No NVIDIA GPU is available, so 'NVIDIA GPU' cannot be used. Choose Automatic or CPU.")
+            return
+        rec_dir = self.rec_dir.text().strip()
+        if rec_dir and not Path(rec_dir).is_absolute():
+            QMessageBox.warning(self, "Recordings folder", "Give the full path of the recordings folder (or leave it empty).")
+            return
         s = self.settings
+        model_before = (s.pose_model, s.rtm_mode, s.yolo_weights, s.device)
         s.instructor = self.instructor.text().strip()
         s.unit = self.unit.text().strip()
+        s.pass_mark = float(self.pass_mark.value())
         s.default_height_cm = self.height.value()
         s.paces_per_min = float(self.pace.currentData())
         s.pose_model = self.model.currentData()
+        s.rtm_mode = self.rtm_mode.currentData()
         s.yolo_weights = self.weights.currentText().strip() or "yolo11m-pose.pt"
         s.device = self.device.currentData()
-        s.save()
-        self.status.setText("Saved.")
+        s.recordings_dir = rec_dir
+        s.record_resolution = self.rec_res.currentText()
+        s.record_fps = int(self.rec_fps.value())
+        s.require_all_photos = self.require_photos.isChecked()
+        try:
+            s.save()
+        except OSError as exc:
+            QMessageBox.critical(self, "Settings", f"Could not save the settings:\n{exc}")
+            return
+        self._set_dirty(False)
+        changed_model = model_before != (s.pose_model, s.rtm_mode, s.yolo_weights, s.device)
+        note = " The pose model is reloading in the background." if changed_model else ""
+        self.status.setText(f"✓ Saved {datetime.now():%H:%M}.{note}")
+        self.status.setStyleSheet("color: #2e7d32; font-weight: 600;")
         self.saved.emit()
+
+    def _defaults(self) -> None:
+        if QMessageBox.question(
+            self, "Restore defaults",
+            "Reset evaluation, pose model and recording settings to their defaults?\n"
+            "Cameras, instructor and unit are kept. Nothing changes until you press Save.",
+        ) != QMessageBox.StandardButton.Yes:  # fmt: skip
+            return
+        fresh = Settings()
+        self._loading = True
+        self.pass_mark.setValue(int(fresh.pass_mark))
+        self.height.setValue(fresh.default_height_cm)
+        self.pace.setCurrentIndex(max(self.pace.findData(int(fresh.paces_per_min)), 0))
+        self.model.setCurrentIndex(max(self.model.findData(fresh.pose_model), 0))
+        self.rtm_mode.setCurrentIndex(max(self.rtm_mode.findData(fresh.rtm_mode), 0))
+        self.weights.setCurrentText(fresh.yolo_weights)
+        self.device.setCurrentIndex(max(self.device.findData(fresh.device), 0))
+        self.rec_dir.setText(fresh.recordings_dir)
+        self.rec_res.setCurrentText(fresh.record_resolution)
+        self.rec_fps.setValue(fresh.record_fps)
+        self.require_photos.setChecked(fresh.require_all_photos)
+        self._loading = False
+        self._set_dirty(True)
+
+    # ------------------------------------------------------------------ tools
+    def _browse_recordings(self) -> None:
+        start = self.rec_dir.text().strip() or str(DEFAULT_RECORDINGS)
+        path = QFileDialog.getExistingDirectory(self, "Folder for recordings", start)
+        if path:
+            self.rec_dir.setText(str(Path(path)))
+
+    def _refresh_system(self) -> None:
+        while self.info_form.rowCount():
+            self.info_form.removeRow(0)
+        for key, value in system_info():
+            label = QLabel(value)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.info_form.addRow(f"{key}:", label)
+        cache = data_dir() / "cache"
+        self.cache_label.setText(f"Pose cache: {_folder_size_mb(cache):.0f} MB")
+
+    def _backup(self) -> None:
+        name = f"DrillEval-backup-{datetime.now():%Y%m%d-%H%M}.zip"
+        path, _ = QFileDialog.getSaveFileName(self, "Back up data", str(Path.home() / "Documents" / name), "Zip (*.zip)")
+        if not path:
+            return
+        base = data_dir()
+        skip = {"cache", "models", "pose_cache"}
+        count = 0
+        try:
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+                for f in base.rglob("*"):
+                    rel = f.relative_to(base)
+                    if f.is_file() and rel.parts[0] not in skip:
+                        zf.write(f, rel)
+                        count += 1
+        except OSError as exc:
+            QMessageBox.critical(self, "Backup", f"Backup failed:\n{exc}")
+            return
+        QMessageBox.information(self, "Backup", f"Saved {count} file(s) to\n{path}")
+
+    def _clear_cache(self) -> None:
+        cache = data_dir() / "cache"
+        size = _folder_size_mb(cache)
+        if size == 0:
+            QMessageBox.information(self, "Pose cache", "The pose cache is already empty.")
+            return
+        if QMessageBox.question(
+            self, "Clear pose cache",
+            f"Delete {size:.0f} MB of cached pose results?\nResults and cadets are not touched; "
+            "recorded takes are simply analysed again next time.",
+        ) != QMessageBox.StandardButton.Yes:  # fmt: skip
+            return
+        shutil.rmtree(cache, ignore_errors=True)
+        self._refresh_system()
+        self.status.setText("Pose cache cleared.")

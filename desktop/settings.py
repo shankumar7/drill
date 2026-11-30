@@ -45,6 +45,11 @@ class Settings:
     camera_mirror: dict[str, bool] = field(default_factory=dict)
     recent_takes: list[str] = field(default_factory=list)  # most recent first
     recordings_dir: str = ""  # Record page; empty = data/footage/Recordings in the project
+    record_resolution: str = "1280x720"
+    record_fps: int = 30
+    pass_mark: float = 80.0  # overall score needed for PASS (every check must also pass)
+    rtm_mode: str = "balanced"  # RTMPose size: lightweight | balanced | performance
+    require_all_photos: bool = False  # Register cadet: refuse to save without all four photos
 
     def camera_kwargs(self, role: str) -> dict:
         return {"rotation": int(self.camera_rotation.get(role, 0)), "mirror": bool(self.camera_mirror.get(role, False))}
@@ -63,13 +68,26 @@ class Settings:
         except (OSError, json.JSONDecodeError):
             return cls()
         known = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in raw.items() if k in known})
+        settings = cls(**{k: v for k, v in raw.items() if k in known})
+        settings.apply()
+        return settings
 
     def save(self) -> None:
-        (data_dir() / "settings.json").write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+        path = data_dir() / "settings.json"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+        tmp.replace(path)  # never leaves a half-written settings file
+        self.apply()
+
+    def apply(self) -> None:
+        """Push settings that the evaluation engine reads at run time."""
+        from backend.drill import evaluator
+
+        evaluator.PASS_MARK = float(self.pass_mark)
 
     def estimator_kwargs(self) -> dict:
         kwargs: dict = {"weights": self.yolo_weights}
         if self.device != "auto":
             kwargs["device"] = self.device
+        kwargs["mode"] = self.rtm_mode
         return kwargs

@@ -107,6 +107,7 @@ class MainWindow(QMainWindow):
         self.dashboard.navigate.connect(self.show_page_named)
         self.cameras.saved.connect(self._update_footer)
         self.settings_page.saved.connect(self._update_footer)
+        self.settings_page.saved.connect(self._settings_saved)
 
         self.nav = QButtonGroup(self)
         for i, (name, label, shortcut) in enumerate(PAGES):
@@ -138,6 +139,17 @@ class MainWindow(QMainWindow):
         self.warmup.failed.connect(lambda _msg: self._set_model_status("Pose model: will load on first evaluation"))
         self.warmup.start()
 
+    def _settings_saved(self) -> None:
+        self.history.refresh()
+        self.record.resolution.setCurrentText(self.settings.record_resolution)
+        self.record.fps.setValue(int(self.settings.record_fps))
+        if not self.warmup.isRunning():  # load the (possibly changed) pose model in the background
+            self._set_model_status("Pose model: loading…")
+            self.warmup = ModelWarmup(self.settings)
+            self.warmup.ready.connect(lambda name: self._set_model_status(f"Pose model ready ({name.split(':')[0]})"))
+            self.warmup.failed.connect(lambda _msg: self._set_model_status("Pose model: will load on first evaluation"))
+            self.warmup.start()
+
     def _set_model_status(self, text: str) -> None:
         self.model_status = text
         self._update_footer()
@@ -153,6 +165,20 @@ class MainWindow(QMainWindow):
         self.show_page(self.page_names.index(name))
 
     def show_page(self, index: int) -> None:
+        if self.pages.currentWidget() is self.settings_page and self.settings_page.dirty and self.pages.widget(index) is not self.settings_page:
+            from PySide6.QtWidgets import QMessageBox
+
+            answer = QMessageBox.question(
+                self, "Unsaved settings", "Save your changes to the settings?",
+                QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+            )  # fmt: skip
+            if answer == QMessageBox.StandardButton.Cancel:
+                self.nav.button(self.pages.currentIndex()).setChecked(True)
+                return
+            if answer == QMessageBox.StandardButton.Save:
+                self.settings_page._save()
+            else:
+                self.settings_page._load_values()
         self.nav.button(index).setChecked(True)
         self.pages.setCurrentIndex(index)
         page = self.pages.currentWidget()

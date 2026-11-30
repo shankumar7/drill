@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 from datetime import datetime
 
+from backend.drill import evaluator
 from PySide6.QtCharts import QChart, QChartView, QDateTimeAxis, QLineSeries, QScatterSeries, QValueAxis
 from PySide6.QtCore import QDateTime, Qt
 from PySide6.QtGui import QPainter, QPen
@@ -131,8 +132,8 @@ class HistoryPage(QWidget):
             first = QDateTime(points[0][0]).toMSecsSinceEpoch()
             last = max(QDateTime(points[-1][0]).toMSecsSinceEpoch(), first + 60_000)
             pad = (last - first) * 0.05
-            mark.append(first - pad, 80)
-            mark.append(last + pad, 80)
+            mark.append(first - pad, evaluator.PASS_MARK)
+            mark.append(last + pad, evaluator.PASS_MARK)
             x.setRange(QDateTime.fromMSecsSinceEpoch(int(first - pad)), QDateTime.fromMSecsSinceEpoch(int(last + pad)))
             pen = QPen(Qt.GlobalColor.darkRed)
             pen.setStyle(Qt.PenStyle.DashLine)
@@ -143,7 +144,7 @@ class HistoryPage(QWidget):
         x.setFormat("dd MMM HH:mm")
         y = QValueAxis()
         y.setRange(0, 100)
-        y.setTitleText("Score (pass mark 80)")
+        y.setTitleText(f"Score (pass mark {evaluator.PASS_MARK:.0f})")
         chart.addAxis(x, Qt.AlignmentFlag.AlignBottom)
         chart.addAxis(y, Qt.AlignmentFlag.AlignLeft)
         for series in series_all:

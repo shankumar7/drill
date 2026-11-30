@@ -51,6 +51,7 @@ QPushButton {{
 QPushButton:hover {{ border-color: {OLIVE}; }}
 QPushButton#Primary {{ background: {OLIVE}; color: white; border: 1px solid {OLIVE_DARK}; font-weight: 600; }}
 QPushButton#Primary:hover {{ background: {OLIVE_DARK}; }}
+QPushButton#Primary:disabled {{ background: #c9cdbd; border-color: #c9cdbd; color: #f4f4ef; }}
 QPushButton#Danger {{ background: #b3261e; color: white; border: 1px solid #8c1d18; font-weight: 700; }}
 QPushButton#Danger:hover {{ background: #8c1d18; }}
 QPushButton#Danger:disabled {{ background: #d9b3b0; border-color: #d9b3b0; }}
@@ -100,6 +101,12 @@ QMenu::item:selected {{ background: {OLIVE}; color: white; }}
 QLineEdit, QDoubleSpinBox, QSpinBox, QTextEdit, QPlainTextEdit {{ color: {INK}; }}
 QLineEdit::placeholder {{ color: {MUTED}; }}
 QTableWidget {{ color: {INK}; }}
+QTabWidget::pane {{ background: white; border: 1px solid {BORDER}; border-radius: 8px; top: -1px; }}
+QTabBar::tab {{ background: {SAND}; color: {INK}; border: 1px solid {BORDER}; border-bottom: none;
+    padding: 8px 18px; margin-right: 3px; border-top-left-radius: 6px; border-top-right-radius: 6px; }}
+QTabBar::tab:selected {{ background: white; color: {OLIVE_DARK}; font-weight: 700; }}
+QTabBar::tab:hover:!selected {{ background: #efe9da; }}
+QCheckBox {{ color: {INK}; spacing: 8px; }}
 """
 
 
