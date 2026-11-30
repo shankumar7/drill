@@ -23,11 +23,12 @@ if ($gpu) {
 }
 & $py -m pip install -r requirements.txt
 if ($gpu) {
-    # RTMPose runs on ONNX Runtime: swap in the GPU build plus its CUDA 13 / cuDNN 9 libraries,
-    # otherwise pose estimation silently falls back to the CPU (about 20x slower).
+    # RTMPose runs on ONNX Runtime: swap in its GPU build, otherwise pose estimation silently
+    # falls back to the CPU (about 20x slower). Use the CUDA 12 build so it shares PyTorch's
+    # CUDA 12.8 / cuDNN DLLs; a second cuDNN version in the same process crashes the app.
     Write-Host "Installing ONNX Runtime for the GPU..." -ForegroundColor Cyan
     & $py -m pip uninstall -y onnxruntime
-    & $py -m pip install "onnxruntime-gpu[cuda,cudnn]"
+    & $py -m pip install "onnxruntime-gpu==1.29.0" --index-url https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/pypi/simple/
 }
 
 & $py -c "import torch; print('GPU in use:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'none (CPU)')"

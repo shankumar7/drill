@@ -38,15 +38,17 @@ def best_device() -> str:
 
 
 def _preload_onnxruntime_cuda() -> None:
-    """Load the CUDA/cuDNN DLLs that onnxruntime-gpu needs from the pip-installed
-    nvidia-* packages, so RTMPose runs on the GPU instead of silently using the CPU."""
-    try:
-        import onnxruntime
+    """Make onnxruntime-gpu use PyTorch's CUDA and cuDNN DLLs.
 
-        if hasattr(onnxruntime, "preload_dlls"):
-            onnxruntime.preload_dlls()
-    except Exception as exc:  # pragma: no cover - missing libraries just mean CPU
-        LOGGER.warning("Could not preload CUDA libraries for ONNX Runtime (%s); RTMPose may run on the CPU", exc)
+    The CUDA 12 build of onnxruntime-gpu is installed so it matches PyTorch (cu128).
+    Importing torch first loads torch/lib's CUDA 12 + cuDNN 9 DLLs, which ONNX
+    Runtime then reuses. Loading a second, different cuDNN (e.g. from nvidia-*
+    pip packages via onnxruntime.preload_dlls) mixes two versions with the same
+    DLL names and crashes with "Entry Point Not Found", so that is not done here."""
+    try:
+        import torch  # noqa: F401  (loads CUDA/cuDNN DLLs for ONNX Runtime)
+    except Exception as exc:  # pragma: no cover - without torch RTMPose runs on the CPU
+        LOGGER.warning("PyTorch unavailable (%s); RTMPose may run on the CPU", exc)
 
 
 class PoseEstimator(Protocol):
