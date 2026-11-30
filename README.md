@@ -156,7 +156,7 @@ Pose estimation and camera capture never run on the window's thread. `TakeWorker
 
 ## Verdicts and how scoring works
 
-Each check scores **100** inside its target and falls linearly to **0** across its tolerance (CLOSE above 50, FAIL below). A check no camera could see is **NO VIEW**, never a guess. Checks a camera cannot judge (fists closed, eyes front) are listed for the **instructor**.
+Each check is scored on a sliding scale: **100** at the ideal value (the middle of a two-sided target, or one tolerance inside a one-sided limit), falling smoothly to **85** at the edge of the target, then linearly to **0** one tolerance outside it. So two cadets who both pass a check still get different scores if one is closer to ideal. A check is PASS inside its target, CLOSE within half a tolerance outside it, and FAIL beyond that. A check no camera could see is **NO VIEW**, never a guess. Checks a camera cannot judge (fists closed, eyes front) are listed for the **instructor**.
 
 | Verdict | When |
 |---|---|

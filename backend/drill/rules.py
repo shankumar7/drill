@@ -48,6 +48,9 @@ POSITION_TITLES = {
 }
 
 
+EDGE_SCORE = 85.0  # score at the edge of a check's target range
+
+
 @dataclass(frozen=True)
 class Rule:
     id: str
@@ -59,17 +62,51 @@ class Rule:
     high: float = INF
     tolerance: float = 1.0
     unit: str = ""
+    ideal: float | None = None  # value that scores 100; None = derived from low/high
     views: tuple[Facing, ...] = (Facing.FRONT, Facing.BACK, Facing.PROFILE)  # in order of preference
 
     @property
     def measurable(self) -> bool:
         return bool(self.feature)
 
+    @property
+    def ideal_value(self) -> float:
+        """The value that earns 100: the middle of a two-sided target, otherwise
+        one tolerance inside the bound (never past zero for gaps and leans)."""
+        if self.ideal is not None:
+            return self.ideal
+        if self.low != -INF and self.high != INF:
+            return (self.low + self.high) / 2
+        if self.high != INF:
+            return max(0.0, self.high - self.tolerance) if self.high > 0 else self.high - self.tolerance
+        return self.low + self.tolerance
+
+    def _excess(self, value: float) -> float:
+        return (self.low - value) if value < self.low else (value - self.high) if value > self.high else 0.0
+
+    def status(self, value: float) -> str:
+        """pass inside the target, marginal within half a tolerance of it, else fail."""
+        excess = self._excess(value)
+        return "pass" if excess == 0 else "marginal" if excess <= self.tolerance / 2 else "fail"
+
     def score(self, value: float) -> float:
-        if self.low <= value <= self.high:
+        """Graded score: 100 at the ideal value, EDGE_SCORE at the edge of the
+        target, falling linearly to 0 one tolerance outside it."""
+        excess = self._excess(value)
+        if excess > 0:
+            return max(0.0, EDGE_SCORE * (1.0 - excess / self.tolerance))
+        ideal = self.ideal_value
+        if value == ideal:
             return 100.0
-        excess = (self.low - value) if value < self.low else (value - self.high)
-        return max(0.0, 100.0 * (1.0 - excess / self.tolerance))
+        if value > ideal:
+            if self.high == INF or ideal >= self.high:  # beyond the ideal on an open side
+                return 100.0
+            frac = (value - ideal) / (self.high - ideal)
+        else:
+            if self.low == -INF or ideal <= self.low:
+                return 100.0
+            frac = (ideal - value) / (ideal - self.low)
+        return 100.0 - (100.0 - EDGE_SCORE) * min(1.0, frac)
 
     def target_text(self) -> str:
         if self.low == -INF:

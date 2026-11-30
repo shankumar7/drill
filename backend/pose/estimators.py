@@ -36,6 +36,18 @@ def best_device() -> str:
     return "cpu"
 
 
+def _preload_onnxruntime_cuda() -> None:
+    """Load the CUDA/cuDNN DLLs that onnxruntime-gpu needs from the pip-installed
+    nvidia-* packages, so RTMPose runs on the GPU instead of silently using the CPU."""
+    try:
+        import onnxruntime
+
+        if hasattr(onnxruntime, "preload_dlls"):
+            onnxruntime.preload_dlls()
+    except Exception as exc:  # pragma: no cover - missing libraries just mean CPU
+        LOGGER.warning("Could not preload CUDA libraries for ONNX Runtime (%s); RTMPose may run on the CPU", exc)
+
+
 class PoseEstimator(Protocol):
     name: str
     schema: str
@@ -74,6 +86,8 @@ class RtmPoseEstimator:
 
         device = device or best_device()
         backend = "onnxruntime"
+        if device == "cuda":
+            _preload_onnxruntime_cuda()
         self.model = BodyWithFeet(mode=mode, backend=backend, device=device)
         self.name = f"rtmpose-halpe26:{mode}"
 

@@ -22,6 +22,13 @@ if ($gpu) {
     & $py -m pip install torch torchvision
 }
 & $py -m pip install -r requirements.txt
+if ($gpu) {
+    # RTMPose runs on ONNX Runtime: swap in the GPU build plus its CUDA 13 / cuDNN 9 libraries,
+    # otherwise pose estimation silently falls back to the CPU (about 20x slower).
+    Write-Host "Installing ONNX Runtime for the GPU..." -ForegroundColor Cyan
+    & $py -m pip uninstall -y onnxruntime
+    & $py -m pip install "onnxruntime-gpu[cuda,cudnn]"
+}
 
 & $py -c "import torch; print('GPU in use:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'none (CPU)')"
 Write-Host "Setup complete. Start the app with start_app.ps1" -ForegroundColor Green

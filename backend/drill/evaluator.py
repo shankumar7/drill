@@ -259,7 +259,7 @@ def evaluate_hold(
         samples = by_view[chosen]
         value = float(np.median(samples))
         score = rule.score(value)
-        status = "pass" if score >= 100 else "marginal" if score >= 50 else "fail"
+        status = rule.status(value)
         results.append(RuleResult(rule, status, round(score, 1), value, chosen.value, len(samples)))
     return PositionResult(position, hold, recognise(values), results)
 

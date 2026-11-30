@@ -212,7 +212,7 @@ def evaluate_march(
                 continue
             value = float(np.median(by_view[chosen]))
             score = rule.score(value)
-            status = "pass" if score >= 100 else "marginal" if score >= 50 else "fail"
+            status = rule.status(value)
             results.append(RuleResult(rule, status, round(score, 1), value, chosen.value, len(by_view[chosen])))
         detected = movement if values.get("cadence_per_min") else None
         out.append(PositionResult(movement, segment, detected, results, commanded=movement))
