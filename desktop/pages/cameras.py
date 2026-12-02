@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from backend.media.cameras import ROLES, ROTATIONS, detect_usb_cameras, open_capture, orient, parse_device, validate_roles
+from desktop.threads import retire
 from desktop.settings import Settings
 from desktop.widgets import CameraTile
 
@@ -66,9 +67,12 @@ class PreviewWorker(QThread):
                     if ok:
                         self.frame.emit(dev, image)
                 self._stop.wait(0.25)
-        finally:
-            for cap in caps.values():
-                cap.release()
+        finally:  # release all cameras at once (about a second each on DirectShow)
+            closers = [threading.Thread(target=cap.release, daemon=True) for cap in caps.values()]
+            for c in closers:
+                c.start()
+            for c in closers:
+                c.join(5.0)
 
 
 class CameraCard(QFrame):
@@ -319,6 +323,7 @@ class CamerasPage(QWidget):
         if self.preview is not None:
             self.preview.stop()
             self.preview.wait(2000)
+            retire(self.preview)  # several cameras can take longer than 2 s to release
             self.preview = None
 
     def _restart_preview(self) -> None:

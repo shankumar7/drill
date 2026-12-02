@@ -27,6 +27,7 @@ from backend.drill.take import EXPECTED_POSITION
 from backend.media.sources import VideoFileSource
 from backend.store.db import Store
 from desktop import overlay
+from desktop.threads import retire
 from desktop.report import build_html, write_pdf
 from desktop.settings import Settings
 from desktop.widgets import CameraTile, RuleTable, ScoreBadge, rule_rows
@@ -253,6 +254,7 @@ class EvaluatePage(QWidget):
         self.progress.setValue(0)
         self.badge.clear("Evaluating…")
         self.rules.setRowCount(0)
+        retire(self.worker)
         self.worker = TakeWorker(self.take_dir, self._position(), self._height(), self.settings)
         self.worker.progress.connect(self._on_progress)
         self.worker.finished_ok.connect(self._on_take_done)
@@ -373,6 +375,7 @@ class EvaluatePage(QWidget):
         if self.live is not None:
             self.live.stop()
             self.live.wait(2000)
+            retire(self.live)  # closing 3 cameras can take longer than 2 s
             self.live = None
             self.run_btn.setText("Start live")
             self.progress_label.setText("Live stopped")
@@ -398,6 +401,7 @@ class EvaluatePage(QWidget):
                 self.tiles[view].show_frame(drawn)
 
     def _on_live_failed(self, message: str) -> None:
+        retire(self.live)  # the thread is still shutting down when this arrives
         self.live = None
         self.run_btn.setText("Start live")
         QMessageBox.warning(self, "Live cameras", message)

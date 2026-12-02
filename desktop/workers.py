@@ -6,6 +6,7 @@ loaded once and shared.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import traceback
@@ -172,8 +173,13 @@ class LiveWorker(QThread):
                     time.sleep(0.01)
         except Exception as exc:
             traceback.print_exc()
+            logging.getLogger(__name__).exception("Live mode stopped with an error")
             self.failed.emit(f"{type(exc).__name__}: {exc}")
         finally:
             pool.shutdown(wait=True)
-            for src in sources.values():
-                src.close()
+            # release all cameras at once: DirectShow takes about a second per camera
+            closers = [threading.Thread(target=src.close, daemon=True) for src in sources.values()]
+            for c in closers:
+                c.start()
+            for c in closers:
+                c.join(5.0)

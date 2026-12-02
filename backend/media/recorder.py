@@ -81,6 +81,8 @@ class _CameraThread:
         if not self.cap.isOpened():
             raise RuntimeError(f"{role} camera ({device}) cannot be opened")
         if width and height:
+            # compressed video: three uncompressed HD streams can exceed the USB bandwidth
+            self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
             self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
             self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
@@ -302,6 +304,9 @@ class MultiCamRecorder:
 
     def close(self) -> None:
         self.stop()
-        for cam in self.threads.values():
-            cam.close()
+        closers = [threading.Thread(target=cam.close, daemon=True) for cam in self.threads.values()]
+        for c in closers:  # release all cameras at once
+            c.start()
+        for c in closers:
+            c.join(5.0)
         self.threads.clear()

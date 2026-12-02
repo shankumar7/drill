@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from backend.store.db import Store
+from desktop.threads import retire, wait_all
 from desktop.pages.cadets import CadetsPage
 from desktop.pages.calibration import CalibrationPage
 from desktop.pages.cameras import CamerasPage
@@ -144,6 +145,7 @@ class MainWindow(QMainWindow):
         self.record.resolution.setCurrentText(self.settings.record_resolution)
         self.record.fps.setValue(int(self.settings.record_fps))
         if not self.warmup.isRunning():  # load the (possibly changed) pose model in the background
+            retire(self.warmup)
             self._set_model_status("Pose model: loading…")
             self.warmup = ModelWarmup(self.settings)
             self.warmup.ready.connect(lambda name: self._set_model_status(f"Pose model ready ({name.split(':')[0]})"))
@@ -195,5 +197,6 @@ class MainWindow(QMainWindow):
         self.squad.shutdown()
         self.cameras.shutdown()
         self.record.shutdown()
+        wait_all()
         self.store.close()
         super().closeEvent(event)

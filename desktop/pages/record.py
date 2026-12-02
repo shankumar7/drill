@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from backend.media.cameras import ROLES
 from backend.media.recorder import MultiCamRecorder, TakeInfo, free_gb, next_take_dir, safe_name
 from backend.store.db import Store
+from desktop.threads import retire
 from desktop.settings import PROJECT_DIR, Settings
 from desktop.widgets import CameraTile
 
@@ -188,12 +189,13 @@ class RecordPage(QWidget):
         self.opener.start()
 
     def _opened(self, rec: MultiCamRecorder) -> None:
+        retire(self.opener)  # done is emitted from inside run(): the thread is still ending
         self.opener = None
         self.connect_btn.setEnabled(True)
         if not rec.threads:
             rec.close()
             msg = "\n".join(f"{r}: {e}" for r, e in rec.failed.items()) or "No camera answered."
-            QMessageBox.warning(self, "Cameras", f"No camera could be opened.\n\n{msg}\n\nClose other apps using the cameras and check the Cameras page.")
+            QMessageBox.warning(self, "Cameras", f"No camera could be opened.\n\n{msg}\n\nA camera can be used by only one program or page at a time: stop live mode on the Evaluate page, leave the Cameras page, close other apps using the cameras (Teams, Zoom, Camera app), then try again.")
             self.status.setText("Cameras not connected.")
             return
         self.recorder = rec

@@ -8,11 +8,14 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from desktop.main_window import MainWindow
+from desktop.settings import data_dir
+from desktop.threads import install_crash_logging
 from desktop.theme import STYLE, light_palette
 
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    install_crash_logging(data_dir() / "logs")
     app = QApplication(sys.argv)
     app.setApplicationName("Drill Evaluation")
     app.setStyle("Fusion")

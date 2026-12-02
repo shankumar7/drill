@@ -32,6 +32,7 @@ from PySide6.QtCore import Qt
 from backend.drill.rules import POSITION_TITLES, Position
 from backend.store.db import Store
 from desktop import overlay
+from desktop.threads import retire
 from desktop.pages.calibration import calibration_dir
 from desktop.settings import Settings
 from desktop.squad_worker import SquadWorker
@@ -106,6 +107,7 @@ class SquadPage(QWidget):
         if self.worker is not None:
             self.worker.stop()
             self.worker.wait(3000)
+            retire(self.worker)
             self.worker = None
             self.start_btn.setText("Start")
             self.roll_btn.setEnabled(False)
@@ -215,6 +217,7 @@ class SquadPage(QWidget):
         QMessageBox.warning(self, "Squad mode", message)
 
     def _on_finished(self) -> None:
+        retire(self.worker)
         self.worker = None
         self.start_btn.setText("Start")
         self.roll_btn.setEnabled(False)
