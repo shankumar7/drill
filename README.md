@@ -61,6 +61,18 @@ The **Cameras** page decides which physical camera plays which role.
 
 Roles are labels for people. The measurements never depend on them, because which way a cadet faces is read from the pose itself. Squad-mode calibration files are saved per role (`front.yaml`, …), so after physically moving a camera, recalibrate that role.
 
+### AI coach: the path to a perfect position
+
+Under the checks, the **Coach** panel lists the corrections that bring the cadet to a perfect position, most important first. Each correction is a word-of-command instruction with the measured and target values, for example "Bring the heels together until they touch. (measured 35 cm, target ≤ 18 cm)". The panel also shows what was already correct, what the instructor must check by eye, and what no camera saw. The coaching goes into the PDF report and is saved with the result.
+
+- **Drill cues (always on, offline):** built from the précis wording for every check. No AI needed.
+- **Local AI coach (optional):** a language model running on this PC's GPU through [Ollama](https://ollama.com) rewrites the corrections as a short instructor's briefing, in English, Hindi or Hinglish. Recorded takes are coached automatically; for live cameras press **✨ Ask AI coach**. Nothing leaves the PC.
+- **Safe by design:**
+  - The model gets only the measured facts and never sets a score or verdict.
+  - It must answer in a fixed JSON format with one instruction per fault.
+  - An answer that invents a number, or drops a correction, is rejected, and the drill cues are shown instead.
+- **Set up once:** `powershell -ExecutionPolicy Bypass -File start_ai_coach.ps1` installs Ollama and downloads `qwen2.5:7b` (4.7 GB; it fits next to the pose model in the RTX 5070's 12 GB). Then choose the model and language under **Settings → AI coach** and press **Test AI coach**.
+
 ### Keyboard shortcuts
 
 | Keys | Action |
@@ -143,6 +155,7 @@ flowchart LR
 | `backend/drill/take.py` | Loading a recorded take: alignment, pose, main-subject tracking |
 | `backend/calibration/` | Floor homography per camera; four-marker rectangle calibration |
 | `backend/tracking/multicam_tracker.py` | Floor-plane multi-camera tracker with persistent IDs and roll call |
+| `backend/coach/` | Coaching: précis-based drill cues, optional local AI coach (Ollama) with a fact check on its answers |
 | `backend/squad/engine.py` | Squad pipeline: poses → tracker → per-cadet histories → evaluation |
 | `backend/store/db.py` | SQLite storage, migration of older databases, import from the old app |
 | `desktop/main_window.py` | Sidebar, navigation, shortcuts, GPU status |
@@ -291,7 +304,7 @@ backend/
 tests/          pytest suite and drill-square simulator
 scripts/        evaluate_take, inventory_footage, compare_camera_layouts
 docs/           RULES.md (every check), FOOTAGE_INVENTORY.md
-setup_windows.ps1, start_app.ps1, create_shortcut.ps1, requirements.txt
+setup_windows.ps1, start_app.ps1, create_shortcut.ps1, start_ai_coach.ps1, requirements.txt
 ```
 
 ### Data policy
