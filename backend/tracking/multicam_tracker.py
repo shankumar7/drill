@@ -114,12 +114,19 @@ class TrackerConfig:
     max_lost_seconds: float = 30.0  # after this a lost track is deleted
     coast_seconds: float = 1.5  # how long a track keeps moving on its last velocity unseen
     accel_sigma_cm_s2: float = 150.0  # Kalman process noise: how hard cadets change speed
-    # Duplicate tracks of one cadet (noisy views from different cameras) are merged when
-    # they stay this close for merge_seconds and no camera ever saw them as two people.
+    # Online adaptation of detector_sigma_px to the real cameras (see _adapt_noise).
+    noise_adapt_rate: float = 0.1
+    noise_min_samples: int = 6
+    noise_scale_min: float = 1.0  # detector_sigma_px is a floor: only ever widen
+    noise_scale_max: float = 4.0
+    noise_dead_zone: float = 1.5
+    noise_freeze_shift_cm: float = 8.0  # no learning while the squad changes pace (step-off, halt, turn)
     # Squad-wide motion compensation (see _group_compensate).
     group_min_tracks: int = 5
     group_search_cm: float = 60.0
     group_min_shift_cm: float = 2.0
+    # Duplicate tracks of one cadet (noisy views from different cameras) are merged when
+    # they stay this close for merge_seconds and no camera ever saw them as two people.
     merge_cm: float = 40.0
     merge_max_cm: float = 55.0  # beyond this never merge (closest file interval is ~60 cm)
     merge_seconds: float = 0.6
@@ -149,6 +156,10 @@ class MultiCameraTracker:
         self._distinct: dict[tuple[int, int], float] = {}  # pair of tracks -> last time one camera saw both
         self._close_since: dict[tuple[int, int], float] = {}  # pair of tracks -> since when they overlap
         self.merges = 0
+        # Learned correction of detector_sigma_px: the pose model is noisier on some
+        # cameras, lighting and distances than assumed (see _adapt_noise).
+        self.noise_scale = 1.0
+        self._group_shift = 0.0  # size of the last squad-wide correction (cm)
 
     # ------------------------------------------------------------------ public
 
@@ -201,6 +212,7 @@ class MultiCameraTracker:
                 remaining = [remaining[j] for j in unmatched]
             leftovers.extend(cam_meas[j] for j in remaining)
         self._note_distinct(active, assigned, timestamp)
+        self._adapt_noise(active, predicted, assigned)
 
         # 2. Kalman update with all cameras' measurements fused; age unmatched tracks.
         for ti, track in enumerate(active):
@@ -310,7 +322,7 @@ class MultiCameraTracker:
             for k, i in enumerate(idxs):
                 J = np.column_stack([jx[k], jy[k]])
                 conf = max(detections[i].confidence, 0.05)
-                R = (cfg.detector_sigma_px**2 / conf) * (J @ J.T) + np.eye(2) * cfg.floor_sigma_cm**2
+                R = ((cfg.detector_sigma_px * self.noise_scale) ** 2 / conf) * (J @ J.T) + np.eye(2) * cfg.floor_sigma_cm**2
                 out[i] = _Measurement(base[k], R, detections[i])
         roi = cfg.floor_roi
         return [
@@ -366,6 +378,35 @@ class MultiCameraTracker:
             track.velocity = track.velocity * (self.config.max_speed_cm_s / speed)
         self._hit(track, t, used)
 
+    def _adapt_noise(
+        self, active: list[GlobalTrack], predicted: list[tuple[np.ndarray, np.ndarray]], assigned: dict[int, list[_Measurement]]
+    ) -> None:
+        """Learn how noisy the detector really is from how well detections fit tracks.
+
+        For a correctly modelled detector the squared normalised innovation of a
+        matched detection follows a chi-square law with 2 degrees of freedom (median
+        1.386). If cadets' detections scatter more than assumed the median is larger,
+        so the assumed pixel noise is raised (and lowered when it is smaller). Gates
+        and births then fit the real cameras instead of a fixed guess."""
+        cfg = self.config
+        if self._group_shift >= cfg.noise_freeze_shift_cm:
+            return  # the squad is changing pace: residuals are motion, not detector noise
+        nis = []
+        for i, ms in assigned.items():
+            if active[i].state != TrackState.CONFIRMED or active[i].misses:
+                continue
+            x, P = predicted[i]
+            for m in ms:
+                r = m.z - x[:2]
+                nis.append(float(r @ np.linalg.solve(P[:2, :2] + m.R, r)))
+        if len(nis) < cfg.noise_min_samples:
+            return
+        ratio = float(np.median(nis)) / 1.386
+        if 1.0 / cfg.noise_dead_zone < ratio < cfg.noise_dead_zone:
+            return  # close enough: small mismatches are motion-model error, not detector noise
+        step = float(np.clip(ratio, 0.5, 2.0)) ** (0.5 * cfg.noise_adapt_rate)
+        self.noise_scale = float(np.clip(self.noise_scale * step, cfg.noise_scale_min, cfg.noise_scale_max))
+
     def _group_compensate(
         self, active: list[GlobalTrack], predicted: list[tuple[np.ndarray, np.ndarray]], meas: list[_Measurement]
     ) -> list[tuple[np.ndarray, np.ndarray]]:
@@ -377,6 +418,7 @@ class MultiCameraTracker:
         detection is that common movement (neighbours' detections and noise cancel
         out in the median), so adding it keeps every track on its cadet."""
         cfg = self.config
+        self._group_shift = 0.0
         conf = [i for i, t in enumerate(active) if t.state == TrackState.CONFIRMED]
         if len(conf) < cfg.group_min_tracks or not meas:
             return predicted
@@ -391,6 +433,7 @@ class MultiCameraTracker:
         if len(offsets) < cfg.group_min_tracks:
             return predicted
         shift = np.median(offsets, axis=0)
+        self._group_shift = float(np.linalg.norm(shift))
         if np.linalg.norm(shift) < cfg.group_min_shift_cm:
             return predicted
         out = []

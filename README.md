@@ -30,6 +30,7 @@ The software is built for and runs on the Windows evaluation PC with an NVIDIA G
 1. Install **Python 3.11 or newer** from python.org (tick *Add to PATH*).
 2. Right-click **`setup_windows.ps1`** → *Run with PowerShell*. It creates the environment, installs PyTorch with CUDA 12.8 when an NVIDIA GPU is present (required for RTX 50-series cards, which also need NVIDIA driver 570 or newer), installs everything else, and prints whether the GPU is in use.
 3. Start the app with **`start_app.ps1`**, or run `backend\venv\Scripts\python -m desktop`.
+4. Setup also puts a **Drill Evaluation** shortcut with the SDD logo on the Desktop and in the Start menu. Double-click it to start the app; no console window opens. To recreate it, run `powershell -ExecutionPolicy Bypass -File create_shortcut.ps1`.
 
 The first evaluation downloads the pose model (internet needed once). App data (database, cadet photos, calibration, pose cache, settings) lives in the project's `data\app` folder, and new recordings go to `data\footage\Recordings`. Both are ignored by git, so cadet data never reaches GitHub. Back up the `data` folder to keep it. On first start, data from the old location `%APPDATA%\DrillEval` is copied over.
 
@@ -199,7 +200,13 @@ Each check is scored on a sliding scale: **100** at the ideal value (the middle 
 **Yes, for the standing positions and marching, with an NVIDIA GPU and the four corner cameras.**
 
 - **Compute.** Each time step needs one detector pass per camera and one pose estimate per visible cadet per camera (about 35–64). On an RTX 50-series GPU this is an estimated 10–15 evaluations per second across all four cameras. That's enough, because positions are judged over seconds and a quick-march pace takes 0.5 s. CPU only: about 1–3 per second, enough for standing positions. *These are estimates until benchmarked on the actual PC.*
-- **Tracking.** In simulation (16 cadets, 2 ranks of 8, 15% missed detections, three spectators per camera), the corner layout kept every identity with 0 switches standing and 0–7 during a quick march at 6 px pose error. Front/flanks/back had 6–34 and 19–39.
+- **Tracking.** `scripts/benchmark_tracking.py` simulates 40 parades. They cover 3 cameras (front/side/back) and 4 corner cameras, a 2×8 squad and a close 3×6 squad, five movements (static, quick march and halt, about turn, right turn and march, sway in place) and two detector qualities. Each is run 3 times. With a normal detector (6 px error, 8% missed, 1 spectator per camera), the four corners keep almost every identity through every movement. The 3-camera layout has 0–16 switches per scenario. The tracker:
+  - follows the whole squad's movement, so step-off, halt and about turn don't lose anyone
+  - matches confirmed cadets before new tracks
+  - merges duplicate tracks of one cadet
+  - learns how noisy the pose model really is on these cameras
+
+  Together these cut identity switches by about half (11 432 → 5 884) and ghost tracks from 81 to 33. Most remaining switches happen with a very noisy detector (12 px, 20% missed, 3 spectators), where one far camera cannot place a cadet better than half the gap to their neighbour.
 - **What cameras can and cannot judge.**
   - **Can:** arms, knees, posture, heel spacing, salute, turns and pace rate.
   - **Needs the heel/toe pose model:** foot angle and toe gap.
@@ -284,7 +291,7 @@ backend/
 tests/          pytest suite and drill-square simulator
 scripts/        evaluate_take, inventory_footage, compare_camera_layouts
 docs/           RULES.md (every check), FOOTAGE_INVENTORY.md
-setup_windows.ps1, start_app.ps1, requirements.txt
+setup_windows.ps1, start_app.ps1, create_shortcut.ps1, requirements.txt
 ```
 
 ### Data policy

@@ -32,4 +32,5 @@ if ($gpu) {
 }
 
 & $py -c "import torch; print('GPU in use:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'none (CPU)')"
-Write-Host "Setup complete. Start the app with start_app.ps1" -ForegroundColor Green
+& (Join-Path $PSScriptRoot "create_shortcut.ps1")
+Write-Host "Setup complete. Start the app from the Drill Evaluation shortcut on the Desktop (or start_app.ps1)" -ForegroundColor Green
