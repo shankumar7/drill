@@ -16,12 +16,16 @@ from desktop.theme import STYLE, light_palette
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     install_crash_logging(data_dir() / "logs")
+    if sys.platform == "win32":  # own taskbar entry and icon instead of Python's
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SDD.MCEME.DrillEvaluation")
     app = QApplication(sys.argv)
     app.setApplicationName("Drill Evaluation")
     app.setStyle("Fusion")
     app.setPalette(light_palette())
     app.setStyleSheet(STYLE)
-    app.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "logo.png")))
+    app.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "app.ico")))
     window = MainWindow()
     window.show()
     return app.exec()

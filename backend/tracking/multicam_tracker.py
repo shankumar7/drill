@@ -93,7 +93,10 @@ class TrackerConfig:
     max_gate_cm: float = 100.0  # hard cap: nobody moves a metre between two frames
     tentative_gate_cm: float = 50.0  # tighter cap until a track has proven it is a real cadet
     lost_gate_cm: float = 60.0  # re-acquisition radius for a lost track (in addition to the gate)
-    new_track_cluster_cm: float = 40.0  # cross-camera clustering radius for births
+    new_track_cluster_cm: float = 40.0  # cross-camera clustering radius for births (always joined)
+    # Views further apart are still one person when their errors explain the gap (far
+    # cameras are poor at depth), up to this distance.
+    max_cluster_cm: float = 90.0
     # In a formation many cadets are visible to only one camera (ranks hide each
     # other), so a single camera may start a track; clutter is rejected because it
     # must then be re-detected in the same floor spot for confirm_hits frames.
@@ -111,6 +114,19 @@ class TrackerConfig:
     max_lost_seconds: float = 30.0  # after this a lost track is deleted
     coast_seconds: float = 1.5  # how long a track keeps moving on its last velocity unseen
     accel_sigma_cm_s2: float = 150.0  # Kalman process noise: how hard cadets change speed
+    # Duplicate tracks of one cadet (noisy views from different cameras) are merged when
+    # they stay this close for merge_seconds and no camera ever saw them as two people.
+    # Squad-wide motion compensation (see _group_compensate).
+    group_min_tracks: int = 5
+    group_search_cm: float = 60.0
+    group_min_shift_cm: float = 2.0
+    merge_cm: float = 40.0
+    merge_max_cm: float = 55.0  # beyond this never merge (closest file interval is ~60 cm)
+    merge_seconds: float = 0.6
+    distinct_memory_s: float = 5.0  # how long "seen as two people by one camera" is remembered
+    # A leftover detection inside this many sigmas of an existing track is a noisy view of
+    # that cadet, not a new person (scales the birth exclusion with measurement error).
+    birth_gate_sigmas: float = 2.0
     max_speed_cm_s: float = 400.0  # clamp; quick march is ~150 cm/s
 
 
@@ -130,6 +146,9 @@ class MultiCameraTracker:
         self.config = config or TrackerConfig()
         self.tracks: list[GlobalTrack] = []
         self._next_id = 1  # public IDs are handed out only when a track is confirmed
+        self._distinct: dict[tuple[int, int], float] = {}  # pair of tracks -> last time one camera saw both
+        self._close_since: dict[tuple[int, int], float] = {}  # pair of tracks -> since when they overlap
+        self.merges = 0
 
     # ------------------------------------------------------------------ public
 
@@ -145,30 +164,43 @@ class MultiCameraTracker:
         meas = self._project(detections)
 
         active = [t for t in self.tracks if t.state != TrackState.LOST]
-        predicted = [self._predict(t, timestamp) for t in active]
+        predicted = self._group_compensate(active, [self._predict(t, timestamp) for t in active], meas)
 
-        # 1. Per camera, assign its detections to active tracks (one-to-one).
+        # 1. Per camera, assign its detections to tracks (one-to-one), in two rounds:
+        #    confirmed cadets first, then tentative tracks get what is left. A young
+        #    duplicate can then never take a cadet's detection away from the real track.
         assigned: dict[int, list[_Measurement]] = {}
         leftovers: list[_Measurement] = []
         by_camera: dict[int, list[_Measurement]] = {}
         for m in meas:
             by_camera.setdefault(m.det.camera_id, []).append(m)
+        rounds = [
+            [i for i, t in enumerate(active) if t.state == TrackState.CONFIRMED],
+            [i for i, t in enumerate(active) if t.state != TrackState.CONFIRMED],
+        ]
         for cam_meas in by_camera.values():
-            cost = _mahalanobis_cost(predicted, cam_meas) / cfg.gate_sigmas
-            if active:
+            remaining = list(range(len(cam_meas)))
+            for rows in rounds:
+                if not rows or not remaining:
+                    continue
+                sub_pred = [predicted[i] for i in rows]
+                sub_meas = [cam_meas[j] for j in remaining]
+                cost = _mahalanobis_cost(sub_pred, sub_meas) / cfg.gate_sigmas
                 # Hard Euclidean caps, so a vague measurement or a young track with a
                 # large covariance cannot pull in detections from far away.
                 euclid = np.linalg.norm(
-                    np.array([x[:2] for x, _ in predicted])[:, None] - np.array([m.z for m in cam_meas])[None], axis=2
+                    np.array([x[:2] for x, _ in sub_pred])[:, None] - np.array([m.z for m in sub_meas])[None], axis=2
                 )
                 cap = np.array(
-                    [cfg.tentative_gate_cm if t.state == TrackState.TENTATIVE else cfg.max_gate_cm for t in active]
+                    [cfg.tentative_gate_cm if active[i].state == TrackState.TENTATIVE else cfg.max_gate_cm for i in rows]
                 )
                 cost[euclid > cap[:, None]] = np.inf
-            matches, unmatched = _assign(cost)
-            for ti, mi in matches:
-                assigned.setdefault(ti, []).append(cam_meas[mi])
-            leftovers.extend(cam_meas[mi] for mi in unmatched)
+                matches, unmatched = _assign(cost)
+                for ri, mi in matches:
+                    assigned.setdefault(rows[ri], []).append(sub_meas[mi])
+                remaining = [remaining[j] for j in unmatched]
+            leftovers.extend(cam_meas[j] for j in remaining)
+        self._note_distinct(active, assigned, timestamp)
 
         # 2. Kalman update with all cameras' measurements fused; age unmatched tracks.
         for ti, track in enumerate(active):
@@ -190,7 +222,7 @@ class MultiCameraTracker:
                     }
 
         # 3. Leftover detections: first try to revive lost tracks, then start new ones.
-        clusters = _cluster_across_cameras(leftovers, cfg.new_track_cluster_cm)
+        clusters = _cluster_across_cameras(leftovers, cfg.new_track_cluster_cm, cfg.gate_sigmas, cfg.max_cluster_cm)
         fused = [_fuse(c) for c in clusters]
         lost = [t for t in self.tracks if t.state == TrackState.LOST and t.hits >= cfg.confirm_hits]
         if lost and clusters:
@@ -213,15 +245,20 @@ class MultiCameraTracker:
         lost_spots = np.array([self._predict_lost(t, timestamp) for t in still_lost]).reshape(-1, 2)
         for ci in remaining:
             z, R = fused[ci]
-            if len(occupied) and np.min(np.linalg.norm(occupied - z, axis=1)) < cfg.birth_exclusion_cm:
-                continue  # a stray measurement of a cadet who already has a track
+            if len(occupied):
+                sigma = float(np.sqrt(np.linalg.eigvalsh(R).max()))
+                radius = max(cfg.birth_exclusion_cm, min(cfg.birth_gate_sigmas * sigma, cfg.lost_gate_cm))
+                if np.min(np.linalg.norm(occupied - z, axis=1)) < radius:
+                    continue  # a noisy view of a cadet who already has a track
             if len(lost_spots) and np.min(np.linalg.norm(lost_spots - z, axis=1)) < cfg.lost_gate_cm:
                 continue  # where a lost cadet is expected: wait to revive them, not a new ID
             if len({m.det.camera_id for m in clusters[ci]}) >= cfg.min_cameras_for_birth:
                 self._birth(z, R, timestamp, clusters[ci])
 
-        # 4. Drop tentative duplicates, tracks that never confirmed, and long-lost tracks.
+        # 4. Drop tentative duplicates, merge confirmed duplicates, drop tracks that never
+        #    confirmed and long-lost tracks.
         self._drop_shadow_tracks()
+        self._merge_duplicates(timestamp)
         self.tracks = [
             t
             for t in self.tracks
@@ -329,15 +366,57 @@ class MultiCameraTracker:
             track.velocity = track.velocity * (self.config.max_speed_cm_s / speed)
         self._hit(track, t, used)
 
+    def _group_compensate(
+        self, active: list[GlobalTrack], predicted: list[tuple[np.ndarray, np.ndarray]], meas: list[_Measurement]
+    ) -> list[tuple[np.ndarray, np.ndarray]]:
+        """Shift every prediction by the squad's common, unpredicted movement.
+
+        A squad steps off, halts and turns about together, faster than any single
+        track's filter can follow, and most cadets are seen by one camera only. The
+        median offset from each confirmed cadet's prediction to their nearest
+        detection is that common movement (neighbours' detections and noise cancel
+        out in the median), so adding it keeps every track on its cadet."""
+        cfg = self.config
+        conf = [i for i, t in enumerate(active) if t.state == TrackState.CONFIRMED]
+        if len(conf) < cfg.group_min_tracks or not meas:
+            return predicted
+        zs = np.array([m.z for m in meas])
+        offsets = []
+        for i in conf:
+            d = zs - predicted[i][0][:2]
+            n = np.linalg.norm(d, axis=1)
+            k = int(np.argmin(n))
+            if n[k] <= cfg.group_search_cm:
+                offsets.append(d[k])
+        if len(offsets) < cfg.group_min_tracks:
+            return predicted
+        shift = np.median(offsets, axis=0)
+        if np.linalg.norm(shift) < cfg.group_min_shift_cm:
+            return predicted
+        out = []
+        for x, P in predicted:
+            x = x.copy()
+            x[:2] += shift
+            out.append((x, P))
+        return out
+
+    def _squad_velocity(self) -> np.ndarray:
+        """How the squad as a whole is moving: the median velocity of cadets seen now.
+
+        In drill everyone moves together, so a cadet who has just been found again (or
+        just appeared) is best assumed to move with the squad, not to stand still."""
+        moving = [t.velocity for t in self.tracks if t.state == TrackState.CONFIRMED and t.misses == 0]
+        return np.median(moving, axis=0) if len(moving) >= 3 else np.zeros(2)
+
     def _restart(self, track: GlobalTrack, z: np.ndarray, R: np.ndarray, t: float, used) -> None:
         """Re-acquired after being lost: restart the filter at the fresh measurement."""
-        track.position, track.velocity = z.copy(), np.zeros(2)
+        track.position, track.velocity = z.copy(), self._squad_velocity()
         track.cov = _initial_cov(R)
         track.lost_position = track.squad_at_loss = None
         self._hit(track, t, used)
 
     def _birth(self, z: np.ndarray, R: np.ndarray, t: float, used) -> None:
-        track = GlobalTrack(track_id=0, position=z.copy(), velocity=np.zeros(2), cov=_initial_cov(R), last_update=t)
+        track = GlobalTrack(track_id=0, position=z.copy(), velocity=self._squad_velocity(), cov=_initial_cov(R), last_update=t)
         track.views = {m.det.camera_id: m.det.index for m in used}
         self.tracks.append(track)
 
@@ -350,6 +429,59 @@ class MultiCameraTracker:
             track.state = TrackState.CONFIRMED
             track.track_id = self._next_id
             self._next_id += 1
+
+    def _note_distinct(self, active: list[GlobalTrack], assigned: dict[int, list[_Measurement]], t: float) -> None:
+        """Remember pairs of tracks that one camera saw as two separate people at once.
+
+        That is proof they are two cadets, however close their floor estimates get."""
+        by_cam: dict[int, list[int]] = {}
+        for ti, ms in assigned.items():
+            if active[ti].state != TrackState.CONFIRMED:
+                continue
+            for m in ms:
+                by_cam.setdefault(m.det.camera_id, []).append(active[ti].track_id)
+        for ids in by_cam.values():
+            ids = sorted(ids)
+            for a in range(len(ids)):
+                for b in range(a + 1, len(ids)):
+                    self._distinct[(ids[a], ids[b])] = t
+
+    def _merge_duplicates(self, t: float) -> None:
+        """Merge two confirmed tracks that are one cadet seen twice.
+
+        Noisy cameras can put the same cadet at two floor positions far enough apart
+        to start a second track. Such twins sit on top of each other and no camera
+        ever sees two people there. Real neighbours stand 60+ cm apart and are seen
+        side by side, so they are never merged. The older ID (and its name) is kept."""
+        cfg = self.config
+        conf = [x for x in self.tracks if x.state == TrackState.CONFIRMED]
+        close_now: set[tuple[int, int]] = set()
+        drop: set[int] = set()
+        for i in range(len(conf)):
+            for j in range(i + 1, len(conf)):
+                a, b = sorted((conf[i], conf[j]), key=lambda x: x.track_id)
+                if a.track_id in drop or b.track_id in drop:
+                    continue
+                r = a.position - b.position
+                d = float(np.linalg.norm(r))
+                maha = float(np.sqrt(r @ np.linalg.solve(a.cov[:2, :2] + b.cov[:2, :2] + np.eye(2) * 1e-6, r)))
+                if d > cfg.merge_max_cm or (d > cfg.merge_cm and maha > cfg.gate_sigmas):
+                    continue
+                key = (a.track_id, b.track_id)
+                close_now.add(key)
+                since = self._close_since.setdefault(key, t)
+                seen_apart = t - self._distinct.get(key, -np.inf) < cfg.distinct_memory_s
+                if seen_apart or t - since < cfg.merge_seconds:
+                    continue
+                if a.cadet_name is None and b.cadet_name is not None:
+                    a.cadet_name, a.slot = b.cadet_name, b.slot
+                a.hits += b.hits
+                drop.add(b.track_id)
+                self.merges += 1
+        self._close_since = {k: v for k, v in self._close_since.items() if k in close_now}
+        self._distinct = {k: v for k, v in self._distinct.items() if t - v < cfg.distinct_memory_s}
+        if drop:
+            self.tracks = [x for x in self.tracks if x.state == TrackState.TENTATIVE or x.track_id not in drop]
 
     def _drop_shadow_tracks(self) -> None:
         """Remove tentative tracks sitting on top of a confirmed cadet.
@@ -413,22 +545,33 @@ def _assign(cost: np.ndarray) -> tuple[list[tuple[int, int]], list[int]]:
     return matches, [j for j in range(n_cols) if j not in matched]
 
 
-def _cluster_across_cameras(meas: list[_Measurement], radius: float) -> list[list[_Measurement]]:
-    """Greedy grouping of unassigned measurements; at most one per camera per group."""
+def _cluster_across_cameras(
+    meas: list[_Measurement], radius: float, gate_sigmas: float = 3.0, max_cm: float = 90.0
+) -> list[list[_Measurement]]:
+    """Greedy grouping of unassigned measurements; at most one per camera per group.
+
+    Two views join when they are within ``radius``, or when their difference is
+    explained by their measurement errors (Mahalanobis distance within
+    ``gate_sigmas``) and they are less than ``max_cm`` apart: a far camera's depth
+    reading can be half a metre off, and must not start a second track."""
     clusters: list[list[_Measurement]] = []
-    centres: list[np.ndarray] = []
+    centres: list[tuple[np.ndarray, np.ndarray]] = []
     for m in sorted(meas, key=lambda m: np.trace(m.R)):  # most precise first
-        best, best_d = None, radius
+        best, best_score = None, np.inf
         for k, members in enumerate(clusters):
             if any(o.det.camera_id == m.det.camera_id for o in members):
                 continue
-            d = float(np.linalg.norm(centres[k] - m.z))
-            if d <= best_d:
-                best, best_d = k, d
+            z, R = centres[k]
+            r = m.z - z
+            d = float(np.linalg.norm(r))
+            maha = float(np.sqrt(r @ np.linalg.solve(R + m.R, r)))
+            if d <= radius or (d <= max_cm and maha <= gate_sigmas):
+                if maha < best_score:
+                    best, best_score = k, maha
         if best is None:
             clusters.append([m])
-            centres.append(m.z.copy())
+            centres.append((m.z.copy(), m.R.copy()))
         else:
             clusters[best].append(m)
-            centres[best] = _fuse(clusters[best])[0]
+            centres[best] = _fuse(clusters[best])
     return clusters
