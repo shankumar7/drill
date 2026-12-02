@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS results (
     hold_start  REAL,
     hold_end    REAL,
     rules_json  TEXT NOT NULL,      -- per-rule status, value, target, view, ref
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    coaching    TEXT                -- corrections given to the cadet (drill cues or AI coach)
 );
 CREATE INDEX IF NOT EXISTS results_by_cadet ON results(cadet_id, created_at);
 """
@@ -73,6 +74,8 @@ class Store:
         columns = {r[1] for r in self.conn.execute("PRAGMA table_info(results)")}
         if "verdict" not in columns:  # databases created before verdicts existed
             self.conn.execute("ALTER TABLE results ADD COLUMN verdict TEXT")
+        if "coaching" not in columns:
+            self.conn.execute("ALTER TABLE results ADD COLUMN coaching TEXT")
         self.conn.commit()
 
     def close(self) -> None:
@@ -129,7 +132,7 @@ class Store:
         self.conn.commit()
         return int(cur.lastrowid)
 
-    def save_result(self, session_id: int, cadet_id: int | None, result) -> int:
+    def save_result(self, session_id: int, cadet_id: int | None, result, coaching: str | None = None) -> int:
         """Store a backend.drill.evaluator.PositionResult."""
         rules = [
             {
@@ -146,11 +149,11 @@ class Store:
             for r in result.rules
         ]
         cur = self.conn.execute(
-            "INSERT INTO results (session_id, cadet_id, position, score, passed, verdict, hold_start, hold_end, rules_json, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO results (session_id, cadet_id, position, score, passed, verdict, hold_start, hold_end, rules_json, created_at, coaching)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 session_id, cadet_id, result.position.value, result.score, int(result.passed), result.verdict,
-                result.hold.start, result.hold.end, json.dumps(rules), _now(),
+                result.hold.start, result.hold.end, json.dumps(rules), _now(), coaching,
             ),
         )  # fmt: skip
         self.conn.commit()

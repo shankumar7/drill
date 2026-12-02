@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from backend.coach import rule_coaching
 from backend.drill.evaluator import Observation, PositionResult
 from backend.drill.rules import POSITION_TITLES, Position
 from backend.drill.take import EXPECTED_POSITION
@@ -30,8 +31,8 @@ from desktop import overlay
 from desktop.threads import retire
 from desktop.report import build_html, write_pdf
 from desktop.settings import Settings
-from desktop.widgets import CameraTile, RuleTable, ScoreBadge, rule_rows
-from desktop.workers import LiveWorker, TakeWorker
+from desktop.widgets import CameraTile, CoachPanel, RuleTable, ScoreBadge, coaching_html, rule_rows
+from desktop.workers import CoachWorker, LiveWorker, TakeWorker
 
 VIEWS = ("front", "side", "back", "corner")
 
@@ -49,6 +50,8 @@ class EvaluatePage(QWidget):
         self.poses: dict[str, dict[int, object]] = {}
         self.worker: TakeWorker | None = None
         self.live: LiveWorker | None = None
+        self.coaching = None
+        self.coach_worker: CoachWorker | None = None
         self.t = 0.0
         self.t_end = 0.0
         self.last_frames: dict = {}
@@ -151,7 +154,10 @@ class EvaluatePage(QWidget):
         self.badge = ScoreBadge()
         right_layout.addWidget(self.badge)
         self.rules = RuleTable()
-        right_layout.addWidget(self.rules, 1)
+        right_layout.addWidget(self.rules, 3)
+        self.coach = CoachPanel()
+        self.coach.ask_btn.clicked.connect(lambda: self._ask_coach(auto=False))
+        right_layout.addWidget(self.coach, 2)
         actions = QHBoxLayout()
         self.save_btn = QPushButton("Save to cadet record")
         self.save_btn.clicked.connect(self._save)
@@ -297,6 +303,8 @@ class EvaluatePage(QWidget):
         if best is None:
             self.badge.clear("No held position found")
             self.rules.setRowCount(0)
+            self.coaching = None
+            self.coach.clear("No held position found, so there is nothing to coach yet.")
             self._set_result_actions(False)
             return
         commanded = self._position()
@@ -313,6 +321,31 @@ class EvaluatePage(QWidget):
         self.badge.set_result(best.title, best.score, best.verdict, detail)
         self.rules.set_rules(rule_rows(best))
         self._set_result_actions(True)
+        self.coaching = rule_coaching(best)  # instant, offline drill cues
+        self.coach.show_coaching(self.coaching)
+        self.coach.set_busy(False)
+        # A recorded take is coached by the AI straight away; live results change every
+        # second, so there the instructor asks for it with the button.
+        if n_holds is not None and self.settings.coach_ai:
+            self._ask_coach(auto=True)
+
+    def _ask_coach(self, auto: bool = False) -> None:
+        if self.result is None:
+            return
+        retire(self.coach_worker)
+        self.coach_worker = CoachWorker(self.result, self.settings, quiet=auto)
+        self.coach_worker.done.connect(self._on_coaching)
+        self.coach.set_busy(True)
+        self.coach_worker.start()
+
+    def _on_coaching(self, result, coaching) -> None:
+        if result is not self.result:  # an older evaluation's answer
+            return
+        self.coach.set_busy(False)
+        if coaching is None:  # AI coach not set up: keep the drill cues
+            return
+        self.coaching = coaching
+        self.coach.show_coaching(coaching)
 
     # -------------------------------------------------------------- playback
 
@@ -412,6 +445,7 @@ class EvaluatePage(QWidget):
             self.live.wait(2000)
         if self.worker is not None and self.worker.isRunning():
             self.worker.wait(5000)
+        retire(self.coach_worker)
 
     # --------------------------------------------------------------- results
 
@@ -424,7 +458,8 @@ class EvaluatePage(QWidget):
             return
         source = f"take: {self.take_dir.parent.name}/{self.take_dir.name}" if self.source_box.currentIndex() == 0 else "live"
         session = self.store.start_session(source, instructor=self.settings.instructor or None)
-        self.store.save_result(session, cid, self.result)
+        coaching = self.coaching.as_text() if self.coaching is not None else None
+        self.store.save_result(session, cid, self.result, coaching=coaching)
         self.progress_label.setText(f"Saved to {self.cadet_box.currentText()}'s record.")
         self.saved.emit()
 
@@ -448,6 +483,7 @@ class EvaluatePage(QWidget):
             instructor=self.settings.instructor or "—", position=self.result.title, score=self.result.score,
             verdict=self.result.verdict, detected=POSITION_TITLES[self.result.detected] if self.result.detected else "—",
             source=source, rules=rule_rows(self.result), snapshots=dict(self.last_frames),
+            coaching=coaching_html(self.coaching) if self.coaching is not None else "",
         )  # fmt: skip
         write_pdf(path, html_text)
         self.progress_label.setText(f"Report saved: {path}")

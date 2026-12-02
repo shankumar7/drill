@@ -23,6 +23,33 @@ from backend.pose.estimators import PoseCache, create_estimator
 from backend.pose.smoothing import PoseSmoother
 from desktop.settings import Settings, data_dir
 
+class CoachWorker(QThread):
+    """Ask the local AI model to phrase the coaching (can take a few seconds)."""
+
+    done = Signal(object, object)  # (result it belongs to, Coaching)
+
+    def __init__(self, result, settings: Settings, quiet: bool = False) -> None:
+        super().__init__()
+        self.result_obj = result
+        self.settings = settings
+        self.quiet = quiet  # automatic request: say nothing if the AI coach is not set up
+
+    def run(self) -> None:
+        from backend.coach import LocalModel, ai_coaching, rule_coaching
+
+        try:
+            model = LocalModel(self.settings.coach_model, self.settings.coach_url, timeout_s=60.0)
+            if self.quiet and not model.status()[0]:
+                self.done.emit(self.result_obj, None)
+                return
+            coaching = ai_coaching(self.result_obj, model, self.settings.coach_language)
+        except Exception as exc:  # noqa: BLE001 - never lose the coaching over the AI
+            logging.getLogger("drilleval").exception("AI coach failed")
+            coaching = rule_coaching(self.result_obj)
+            coaching.note = f"AI coach failed ({exc}); showing drill cues."
+        self.done.emit(self.result_obj, coaching)
+
+
 _estimator = None
 _estimator_key = None
 _estimator_lock = threading.Lock()

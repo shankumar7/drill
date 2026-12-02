@@ -50,6 +50,11 @@ class Settings:
     pass_mark: float = 80.0  # overall score needed for PASS (every check must also pass)
     rtm_mode: str = "balanced"  # RTMPose size: lightweight | balanced | performance
     require_all_photos: bool = False  # Register cadet: refuse to save without all four photos
+    # Coaching: drill cues always; a local AI model (Ollama) phrases them when available.
+    coach_ai: bool = True
+    coach_model: str = "qwen2.5:7b"
+    coach_url: str = "http://127.0.0.1:11434"
+    coach_language: str = "English"  # English | Hindi | Hinglish
 
     def camera_kwargs(self, role: str) -> dict:
         return {"rotation": int(self.camera_rotation.get(role, 0)), "mirror": bool(self.camera_mirror.get(role, False))}

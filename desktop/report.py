@@ -50,7 +50,7 @@ def _header() -> str:
 
 def build_html(
     *, cadet: str, unit: str, instructor: str, position: str, score: float | None, verdict: str,
-    detected: str, source: str, rules: list[dict], snapshots: dict[str, np.ndarray],
+    detected: str, source: str, rules: list[dict], snapshots: dict[str, np.ndarray], coaching: str = "",
 ) -> str:  # fmt: skip
     colour = VERDICT_COLOURS.get(verdict, STATUS_COLOURS["fail"])
     rows = []
@@ -83,6 +83,7 @@ def build_html(
 <tr style="background:#e8e1cf"><th>Result</th><th>Check</th><th>Measured</th><th>Target</th><th>Camera</th><th>Précis</th></tr>
 {"".join(rows)}
 </table>
+{f'<h3 style="margin:12px 0 4px 0">Coaching: path to a perfect position</h3>{coaching}' if coaching else ""}
 <p style="color:#666;font-size:8.5pt">Measurements are converted from pixels using the cadet's height and are approximate
 (about ±10%) without floor-calibrated cameras. "INSTRUCTOR" items cannot be judged by camera. "NO VIEW" means no camera
 had a clear view of that body part. Salute checks marked "standard practice" are not spelled out in the précis and should be

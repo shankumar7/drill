@@ -158,3 +158,79 @@ def rule_rows(result) -> list[dict]:
         }
         for r in result.rules
     ]
+
+
+def coaching_html(coaching) -> str:
+    """Coaching as rich text (shared by the Evaluate page and the PDF report)."""
+    import html as _html
+
+    from desktop.theme import OLIVE
+
+    esc = _html.escape
+    parts = [f"<p style='margin:0 0 6px 0;font-weight:600'>{esc(coaching.summary)}</p>"]
+    if coaching.steps:
+        items = []
+        statuses = [c.status for c in coaching.corrections]
+        for i, step in enumerate(coaching.steps):
+            colour = STATUS_COLOURS.get(statuses[i] if i < len(statuses) else "fail", STATUS_COLOURS["fail"])
+            items.append(
+                f"<tr><td valign='top' style='color:white;background:{colour};font-weight:700;padding:2px 7px'>{i + 1}</td>"
+                f"<td style='padding:2px 0 6px 8px'>{esc(step)}</td></tr>"
+            )
+        parts.append(f"<table cellspacing='0' cellpadding='0'>{''.join(items)}</table>")
+    if coaching.good:
+        parts.append(f"<p style='margin:6px 0 0 0;color:{STATUS_COLOURS['pass']}'>✓ {esc(', '.join(coaching.good))}</p>")
+    if coaching.instructor_checks:
+        parts.append(
+            f"<p style='margin:4px 0 0 0;color:{STATUS_COLOURS['not_measurable']}'>Instructor to check: "
+            f"{esc(', '.join(coaching.instructor_checks))}</p>"
+        )
+    if coaching.not_seen:
+        parts.append(f"<p style='margin:4px 0 0 0;color:{MUTED}'>Not seen by any camera: {esc(', '.join(coaching.not_seen))}</p>")
+    foot = esc(coaching.source) + (f" — {esc(coaching.note)}" if coaching.note else "")
+    parts.append(f"<p style='margin:6px 0 0 0;color:{MUTED};font-size:8.5pt'><span style='color:{OLIVE}'>●</span> {foot}</p>")
+    return "".join(parts)
+
+
+class CoachPanel(QFrame):
+    """'Path to perfect': the corrections for the current result, most important first."""
+
+    def __init__(self) -> None:
+        from PySide6.QtWidgets import QHBoxLayout, QPushButton, QTextBrowser
+
+        super().__init__()
+        self.setObjectName("Card")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 8, 10, 8)
+        head = QHBoxLayout()
+        self.title = QLabel("Coach")
+        self.title.setStyleSheet("font-size: 11pt; font-weight: 700;")
+        self.state = QLabel("")
+        self.state.setObjectName("Muted")
+        self.ask_btn = QPushButton("✨ Ask AI coach")
+        self.ask_btn.setToolTip("Let the local AI model on this PC phrase the coaching (Settings → AI coach).")
+        head.addWidget(self.title)
+        head.addWidget(self.state, 1)
+        head.addWidget(self.ask_btn)
+        layout.addLayout(head)
+        self.body = QTextBrowser()
+        self.body.setOpenExternalLinks(False)
+        self.body.setFrameShape(QFrame.Shape.NoFrame)
+        self.body.setStyleSheet("background: transparent;")
+        layout.addWidget(self.body, 1)
+        self.clear()
+
+    def clear(self, text: str = "Corrections towards a perfect position appear here after an evaluation.") -> None:
+        self.title.setText("Coach")
+        self.state.setText("")
+        self.body.setHtml(f"<p style='color:{MUTED}'>{text}</p>")
+        self.ask_btn.setEnabled(False)
+
+    def show_coaching(self, coaching) -> None:
+        self.title.setText(f"Coach — path to a perfect {coaching.position.split(' (')[0]}")
+        self.state.setText("")
+        self.body.setHtml(coaching_html(coaching))
+
+    def set_busy(self, busy: bool) -> None:
+        self.state.setText("AI coach is writing…" if busy else "")
+        self.ask_btn.setEnabled(not busy)

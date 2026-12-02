@@ -91,6 +91,7 @@ class SettingsPage(QWidget):
         self.tabs.addTab(self._evaluation_tab(), "Evaluation")
         self.tabs.addTab(self._model_tab(), "Pose model")
         self.tabs.addTab(self._recording_tab(), "Recording && photos")
+        self.tabs.addTab(self._coach_tab(), "AI coach")
         self.tabs.addTab(self._data_tab(), "Data && system")
         root.addWidget(self.tabs, 1)
 
@@ -218,6 +219,50 @@ class SettingsPage(QWidget):
         form.addRow("Cadet photos", self.require_photos)
         return page
 
+    def _coach_tab(self) -> QWidget:
+        page, form = self._page()
+        form.addRow(self._hint(
+            "After every evaluation the coach lists the corrections that lead to a perfect position, most important "
+            "first, from the précis-based drill cues. With the AI coach on, a language model running on this PC "
+            "(Ollama, GPU) rewrites them as an instructor's briefing. It only sees the measured facts, never changes a "
+            "score, and an answer that invents numbers is rejected. Nothing leaves this PC."
+        ))  # fmt: skip
+        self.coach_ai = QCheckBox("Use the local AI model to phrase the coaching")
+        form.addRow("AI coach", self.coach_ai)
+        self.coach_model = QComboBox()
+        self.coach_model.setEditable(True)
+        for name, label in (
+            ("qwen2.5:7b", "Qwen 2.5 7B (recommended, 4.7 GB)"),
+            ("llama3.1:8b", "Llama 3.1 8B (4.9 GB)"),
+            ("qwen2.5:3b", "Qwen 2.5 3B (fast, 1.9 GB)"),
+        ):  # fmt: skip
+            self.coach_model.addItem(name)
+            self.coach_model.setItemData(self.coach_model.count() - 1, label, Qt.ItemDataRole.ToolTipRole)
+        form.addRow("Model", self.coach_model)
+        self.coach_language = QComboBox()
+        self.coach_language.addItems(["English", "Hindi", "Hinglish"])
+        form.addRow("Language", self.coach_language)
+        self.coach_url = QLineEdit()
+        form.addRow("Ollama address", self.coach_url)
+        test = QPushButton("Test AI coach")
+        test.setMaximumWidth(160)
+        test.clicked.connect(self._test_coach)
+        self.coach_status = QLabel("")
+        self.coach_status.setWordWrap(True)
+        row = QHBoxLayout()
+        row.addWidget(test)
+        row.addWidget(self.coach_status, 1)
+        form.addRow("", row)
+        form.addRow(self._hint("Set up once with start_ai_coach.ps1 (installs Ollama and downloads the model)."))
+        return page
+
+    def _test_coach(self) -> None:
+        from backend.coach import LocalModel
+
+        ok, message = LocalModel(self.coach_model.currentText().strip(), self.coach_url.text().strip()).status()
+        self.coach_status.setText(("✓ " if ok else "✗ ") + message)
+        self.coach_status.setStyleSheet(f"color: {'#2e7d32' if ok else '#b00020'}; font-weight: 600;")
+
     def _data_tab(self) -> QWidget:
         page, form = self._page()
         folder = QLabel(str(data_dir()))
@@ -272,6 +317,10 @@ class SettingsPage(QWidget):
         self.rec_res.setCurrentText(s.record_resolution)
         self.rec_fps.setValue(int(s.record_fps))
         self.require_photos.setChecked(bool(s.require_all_photos))
+        self.coach_ai.setChecked(bool(s.coach_ai))
+        self.coach_model.setCurrentText(s.coach_model)
+        self.coach_language.setCurrentText(s.coach_language)
+        self.coach_url.setText(s.coach_url)
         self._loading = False
         self._set_dirty(False)
 
@@ -310,6 +359,10 @@ class SettingsPage(QWidget):
         s.record_resolution = self.rec_res.currentText()
         s.record_fps = int(self.rec_fps.value())
         s.require_all_photos = self.require_photos.isChecked()
+        s.coach_ai = self.coach_ai.isChecked()
+        s.coach_model = self.coach_model.currentText().strip() or Settings().coach_model
+        s.coach_language = self.coach_language.currentText()
+        s.coach_url = self.coach_url.text().strip() or Settings().coach_url
         try:
             s.save()
         except OSError as exc:
@@ -342,6 +395,10 @@ class SettingsPage(QWidget):
         self.rec_res.setCurrentText(fresh.record_resolution)
         self.rec_fps.setValue(fresh.record_fps)
         self.require_photos.setChecked(fresh.require_all_photos)
+        self.coach_ai.setChecked(fresh.coach_ai)
+        self.coach_model.setCurrentText(fresh.coach_model)
+        self.coach_language.setCurrentText(fresh.coach_language)
+        self.coach_url.setText(fresh.coach_url)
         self._loading = False
         self._set_dirty(True)
 
