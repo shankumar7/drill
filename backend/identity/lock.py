@@ -21,11 +21,17 @@ from backend.identity import body
 from backend.identity.face import FaceEngine
 from backend.pose.skeleton import Pose
 
-FACE_ACCEPT = 0.40  # cosine similarity of ArcFace embeddings: same person above this (kept strict: far cameras give small faces)
-FACE_KEEP = 0.28  # looser while already following the person by position
-FACE_ADD = 0.55  # confident enough to learn from
+# set from measured pairs on the drill footage (different people p99 0.49, same person median 0.7+)
+FACE_ACCEPT = 0.50  # cosine similarity of ArcFace embeddings: same person above this
+FACE_KEEP = 0.30  # looser while already following the person by position
+FACE_ADD = 0.60  # confident enough to learn from
+LEARN_AFTER_FACE_S = 5.0  # this long after a face match, a lone person teaches that camera's body gallery
 BODY_ACCEPT = 0.62
 BODY_KEEP = 0.35
+# one person in this camera while another camera recognises him by face right now: they all watch the
+# same drill square, so a looser body match is enough (a clearly different build is still refused)
+BODY_ACCEPT_BACKED = 0.45
+BACKED_S = 2.0
 BODY_MARGIN = 0.10  # best body match must beat the runner-up by this when several people are in view
 REACQUIRE_GAP_S = 1.0  # out of view longer than this: identify again instead of following by position
 VERIFY_S = 0.6
@@ -41,6 +47,8 @@ class _View:
     verified_t: float = -1e9
     next_search: float = -1e9
     mode: str = "searching"  # searching | face | body | position
+    face_t: float = -1e9  # last time the face confirmed him here
+    learned_t: float = -1e9
 
 
 class TargetLock:
@@ -68,7 +76,7 @@ class TargetLock:
         """Learn the target's face from a portrait (e.g. the cadet's registration photo)."""
         if self.faces is None:
             return False
-        found = self.faces.best_face(image_bgr, min_size=40)
+        found = self.faces.best_face(image_bgr, min_px=40)
         if found is None:
             return False
         with self._mutex:
@@ -79,8 +87,13 @@ class TargetLock:
     def status(self) -> str:
         if not self.enrolled:
             return "waiting for the cadet"
-        modes = [v.mode for v in self.views.values()]
+        modes = [v.mode for v in list(self.views.values())]
         return "target locked" if any(m != "searching" for m in modes) else "searching for the cadet"
+
+    def camera_mode(self, view: str) -> str:
+        """For the camera tile: how this camera has the cadet (face / body / position), or searching."""
+        st = self.views.get(view)
+        return "searching" if st is None or st.mode == "searching" else f"locked ({st.mode})"
 
     # ------------------------------------------------------------------ helpers
 
@@ -118,18 +131,27 @@ class TargetLock:
         emb = found[0]
         return float(max(float(np.dot(emb, g)) for g in self.face_gallery)), emb
 
-    def _body_sim(self, sig: dict) -> float | None:
-        sims = [s for g in self.body_gallery if (s := body.similarity(sig, g)) is not None]
+    def _body_sim(self, sig: dict, view: str) -> float | None:
+        # this camera's own samples if it has any; otherwise others, ignoring view-dependent widths
+        own = [g for g in self.body_gallery if g.get("view") == view]
+        pool, widths = (own, True) if len(own) >= 3 else (self.body_gallery, False)
+        sims = [s for g in pool if (s := body.similarity(sig, g, widths)) is not None]
         if not sims:
             return None
         return float(np.mean(sorted(sims)[-3:]))
 
-    def _learn(self, face_emb: np.ndarray | None, sig: dict) -> None:
+    def _backed(self, view: str, t: float) -> bool:
+        """Is he being recognised by face in some other camera at this moment?"""
+        return any(name != view and abs(t - v.face_t) < BACKED_S for name, v in list(self.views.items()))
+
+    def _learn(self, view: str, face_emb: np.ndarray | None, sig: dict) -> None:
         with self._mutex:
             if face_emb is not None and (not self.face_gallery or max(float(np.dot(face_emb, g)) for g in self.face_gallery) < 0.92):
                 self.face_gallery = (self.face_gallery + [face_emb])[-GALLERY_MAX:]
             if np.isfinite(sig["ratios"]).sum() >= 8:
-                self.body_gallery = (self.body_gallery + [sig])[-GALLERY_MAX * 2 :]
+                mine = [g for g in self.body_gallery if g.get("view") == view][-GALLERY_MAX:]
+                others = [g for g in self.body_gallery if g.get("view") != view]
+                self.body_gallery = others + mine + [{**sig, "view": view}]
 
     # ------------------------------------------------------------------ main entry
 
@@ -137,6 +159,8 @@ class TargetLock:
         """The target among ``poses`` seen by camera ``view`` at time ``t``, or None."""
         st = self._state(view)
         cands = _dedupe(poses)
+        if st.last_bbox is not None and t - st.last_t >= REACQUIRE_GAP_S:
+            st.last_bbox, st.mode = None, "searching"
         if not cands:
             return None
         tracked = None
@@ -148,73 +172,91 @@ class TargetLock:
             return self._auto_enrol(view, image, cands, tracked, st, t)
         if tracked is not None:
             if t - st.verified_t >= VERIFY_S:
-                verdict = self._verify(image, tracked, st, t)
+                verdict = self._verify(view, image, tracked, st, t)
                 if verdict is False:
                     tracked, st.last_bbox, st.mode = None, None, "searching"
             if tracked is not None:
                 st.last_bbox, st.last_t = tracked.bbox.copy(), t
+                sure = t - st.face_t < LEARN_AFTER_FACE_S or self._backed(view, t)
+                if len(cands) == 1 and sure and t - st.learned_t > 0.5:
+                    st.learned_t = t  # e.g. he turns his back: keep learning his shape from this camera
+                    self._learn(view, None, body.signature(tracked))
                 return tracked
         if t < st.next_search:
             return None
         st.next_search = t + SEARCH_EVERY_S
-        return self._reacquire(image, cands, st, t)
+        return self._reacquire(view, image, cands, st, t)
 
-    def _verify(self, image: np.ndarray, pose: Pose, st: _View, t: float) -> bool | None:
+    def _verify(self, view: str, image: np.ndarray, pose: Pose, st: _View, t: float) -> bool | None:
         sim, emb = self._face_sim(pose, image)
-        sig = body.signature(pose, image)
+        sig = body.signature(pose)
         if sim is not None:
             if sim < FACE_KEEP:
                 return False
             st.verified_t, st.mode = t, "face"
+            if sim >= FACE_ACCEPT:
+                st.face_t = t
             if sim >= FACE_ADD:
-                self._learn(emb, sig)
+                self._learn(view, emb, sig)
             return True
-        bsim = self._body_sim(sig)
+        bsim = self._body_sim(sig, view)
         if bsim is not None and bsim < BODY_KEEP:
             return False
         st.verified_t = t - VERIFY_S * 0.5  # no face: check again soon, but do not stall
         return None
 
-    def _reacquire(self, image: np.ndarray, cands: list[Pose], st: _View, t: float) -> Pose | None:
+    def _reacquire(self, view: str, image: np.ndarray, cands: list[Pose], st: _View, t: float) -> Pose | None:
         scored = []
         for c in cands:
             sim, emb = self._face_sim(c, image)
-            sig = body.signature(c, image)
-            bsim = self._body_sim(sig)
+            sig = body.signature(c)
+            bsim = self._body_sim(sig, view)
             if sim is not None:
                 if sim >= FACE_ACCEPT:
                     scored.append((1.0 + sim, c, "face", emb, sig))
-            elif bsim is not None and bsim >= BODY_ACCEPT:
+            elif bsim is not None and bsim >= (BODY_ACCEPT_BACKED if len(cands) == 1 and self._backed(view, t) else BODY_ACCEPT):
                 scored.append((bsim, c, "body", None, sig))
         if not scored:
             return None
         scored.sort(key=lambda s: -s[0])
         score, pose, kind, emb, sig = scored[0]
         if kind == "body" and len(cands) > 1:
-            others = [self._body_sim(body.signature(c, image)) for c in cands if c is not pose]
+            others = [self._body_sim(body.signature(c), view) for c in cands if c is not pose]
             others = [o for o in others if o is not None]
             if others and score - max(others) < BODY_MARGIN:
                 return None  # cannot tell him from the others by body alone
         st.last_bbox, st.last_t, st.verified_t, st.mode = pose.bbox.copy(), t, t, kind
-        if kind == "face" and score - 1.0 >= FACE_ADD:
-            self._learn(emb, sig)
+        if kind == "face":
+            st.face_t = t
+            if score - 1.0 >= FACE_ADD:
+                self._learn(view, emb, sig)
         return pose
 
     def _auto_enrol(self, view: str, image: np.ndarray, cands: list[Pose], tracked: Pose | None, st: _View, t: float) -> Pose | None:
-        """No photo: the first camera to see someone follows the nearest person for ~1 s and learns him."""
+        """No photo: the first camera to see someone follows the nearest person for ~1 s and learns him;
+        cameras that see one person at that moment learn his shape from their own angle."""
         with self._mutex:
             if self._enrol_view is None:
                 self._enrol_view = view
             mine = self._enrol_view == view
         if not mine:
-            return None
+            # The cadet is asked to stand alone while being learned, so a camera that sees exactly one
+            # person now is seeing him from another angle: learn that view's body shape too.
+            if len(cands) != 1:
+                return None
+            sig = body.signature(cands[0])
+            if t - st.learned_t >= 0.1:
+                st.learned_t = t
+                self._learn(view, None, sig)
+            st.last_bbox, st.last_t, st.verified_t, st.mode = cands[0].bbox.copy(), t, t, "position"
+            return cands[0]
         pose = tracked
         if pose is None:
             pose = max(cands, key=lambda p: p.bbox[3] - p.bbox[1])
             with self._mutex:
                 self._enrol_samples = 0
                 self.body_gallery, self.face_gallery = [], []
-        sig = body.signature(pose, image)
+        sig = body.signature(pose)
         emb = None
         if self.faces is not None:
             crop = self._head_crop(pose, image)
@@ -222,7 +264,7 @@ class TargetLock:
             emb = found[0] if found else None
         if np.isfinite(sig["ratios"]).sum() >= 8:
             with self._mutex:
-                self.body_gallery.append(sig)
+                self.body_gallery.append({**sig, "view": view})
                 if emb is not None:
                     self.face_gallery.append(emb)
                 self._enrol_samples += 1

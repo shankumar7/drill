@@ -12,8 +12,10 @@ from PySide6.QtCore import QThread, Signal
 from backend.media.audio_sync import align_views
 from backend.media.cameras import parse_device
 from backend.media.sources import LiveCameraSource, VideoFileSource
+from backend.identity.face import FaceEngine
+from backend.identity.squad import SquadMemory
 from backend.squad.engine import SquadEngine
-from desktop.settings import Settings
+from desktop.settings import Settings, data_dir
 from desktop.workers import get_estimator
 
 STEP_HZ = 10.0
@@ -61,6 +63,10 @@ class SquadWorker(QThread):
         sources = {}
         try:
             self.engine = SquadEngine.from_folder(self.calibration_dir)
+            faces = FaceEngine(data_dir() / "models" / "insightface" / "buffalo_l", self.settings.device)
+            if faces.available:
+                faces.load()
+            self.engine.memory = SquadMemory(faces)
             cameras = list(self.engine.camera_ids)
             self.status.emit("Loading pose model…")
             estimator = get_estimator(self.settings)
@@ -86,7 +92,7 @@ class SquadWorker(QThread):
                     continue
                 now = t if recorded else max(f.timestamp for f in frames.values())
                 poses = {name: estimator(f.image) for name, f in frames.items()}
-                cadets = self.engine.step(poses, now)
+                cadets = self.engine.step(poses, now, {name: f.image for name, f in frames.items()})
                 if self._roll_call is not None:
                     names, ranks, heights = self._roll_call
                     self._roll_call = None

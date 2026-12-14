@@ -190,7 +190,10 @@ class LiveWorker(QThread):
         from backend.identity import TargetLock
         from backend.identity.face import FaceEngine
 
-        lock = TargetLock(FaceEngine(data_dir() / "models" / "insightface" / "buffalo_l", self.settings.device))
+        faces = FaceEngine(data_dir() / "models" / "insightface" / "buffalo_l", self.settings.device)
+        if faces.available:
+            faces.load()  # once, here: the camera threads must not race to load it
+        lock = TargetLock(faces)
         for photo in self.portraits:
             if lock.enrol_from_photo(photo):
                 break

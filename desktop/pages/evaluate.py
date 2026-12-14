@@ -481,7 +481,11 @@ class EvaluatePage(QWidget):
         statuses = self._statuses()
         for view, (image, pose) in frames.items():
             if view in self.tiles:
-                drawn = overlay.draw(image, pose, statuses, view.upper())
+                label = view.upper()
+                lock = getattr(self.live, "lock", None)
+                if lock is not None:
+                    label += f"  |  CADET {lock.camera_mode(view)}"
+                drawn = overlay.draw(image, pose, statuses, label)
                 self.last_frames[view] = drawn
                 self.tiles[view].show_frame(drawn)
 

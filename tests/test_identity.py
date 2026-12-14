@@ -61,3 +61,58 @@ def test_reacquires_the_same_person_after_leaving_the_view():
         chosen = lock.select("front", IMG, [person(210, **OTHER), person(500, **TARGET)], t) or chosen
         t += 0.2
     assert chosen is not None and chosen.bbox[0] > 400
+
+
+def test_squad_cadet_gets_his_old_id_back_after_returning_elsewhere():
+    from types import SimpleNamespace
+
+    from backend.squad.engine import SquadEngine
+
+    class Tracker:
+        def __init__(self):
+            self.tracks = []
+
+        def update(self, detections, t):
+            return list(self.tracks)
+
+    def track(track_id):
+        return SimpleNamespace(track_id=track_id, position=np.zeros(2), slot=None, cadet_name=None, views={0: 0})
+
+    engine = SquadEngine.__new__(SquadEngine)
+    from backend.identity.squad import SquadMemory
+
+    engine.memory, engine.gone, engine._new, engine.cadets, engine.heights = SquadMemory(), {}, {}, {}, {}
+    engine.camera_ids, engine.camera_names, engine.window_s, engine.tracker = {"front": 0}, {0: "front"}, 8.0, Tracker()
+    images = {"front": IMG}
+
+    first = track(1)
+    first.cadet_name, first.slot = "Ram", "R1-F1"
+    engine.tracker.tracks = [first]
+    for i in range(30):
+        engine.step({"front": [person(100, **TARGET)]}, i * 0.1, images)
+    engine.tracker.tracks = []  # gone long enough that the tracker forgot him
+    engine.step({"front": []}, 40.0, images)
+    assert 1 in engine.gone and not engine.cadets
+
+    engine.tracker.tracks = [track(2)]  # walks back in somewhere else: the tracker calls him #2
+    [cadet] = engine.step({"front": [person(500, **TARGET)]}, 50.0, images)
+    assert (cadet.track_id, cadet.name, cadet.slot) == (1, "Ram", "R1-F1")
+
+
+def test_squad_memory_recognises_by_face_then_body():
+    from backend.identity.squad import SquadMemory
+
+    rng = np.random.default_rng(0)
+    unit = lambda v: v / np.linalg.norm(v)
+    a, b = unit(rng.normal(size=512)), unit(rng.normal(size=512))
+    memory = SquadMemory()
+    memory.face = {1: [a], 2: [b]}
+    assert memory.recognise([unit(a + 0.02 * rng.normal(size=512))], [], [1, 2]) == 1
+    assert memory.recognise([unit(rng.normal(size=512))], [], [1, 2]) is None  # a stranger
+    from backend.identity import body
+
+    memory.face = {}
+    memory.body = {3: [body.signature(person(100, **TARGET))]}
+    assert memory.recognise([], [body.signature(person(400, **TARGET))], [3]) == 3
+    assert memory.recognise([], [body.signature(person(400, **OTHER))], [3]) is None
+    assert memory.recognise([], [body.signature(person(400, **TARGET))], [3, 4]) is None  # two missing: unsure

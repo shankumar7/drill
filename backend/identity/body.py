@@ -1,8 +1,7 @@
-"""Body-structure signature from a skeleton: limb proportions (scale-free) plus clothing colour."""
+"""Body-structure signature from a skeleton: limb proportions (independent of distance)."""
 
 from __future__ import annotations
 
-import cv2
 import numpy as np
 
 from backend.pose.skeleton import Pose
@@ -15,6 +14,7 @@ _LIMBS = (
     ("left_shoulder", "right_shoulder"), ("left_hip", "right_hip"), ("head", "neck"),
 )  # fmt: skip
 N_RATIOS = len(_LIMBS)
+_WIDTHS = (9, 10)  # shoulder and hip width entries of _LIMBS
 MIN_CONF = 0.4
 
 
@@ -34,49 +34,21 @@ def limb_ratios(pose: Pose) -> np.ndarray:
     return lengths / ref
 
 
-def clothing_colour(pose: Pose, image: np.ndarray) -> np.ndarray | None:
-    """Mean colour of torso and thighs (HSV, 6 values scaled 0-1)."""
-    if not pose.has("left_shoulder", "right_shoulder", "left_hip", "right_hip", min_conf=MIN_CONF):
-        return None
-    h, w = image.shape[:2]
-
-    def patch(p0: np.ndarray, p1: np.ndarray) -> np.ndarray | None:
-        x0, x1 = sorted((p0[0], p1[0]))
-        y0, y1 = sorted((p0[1], p1[1]))
-        sx, sy = (x1 - x0) * 0.25, (y1 - y0) * 0.25
-        x0, x1, y0, y1 = int(max(0, x0 + sx)), int(min(w, x1 - sx)), int(max(0, y0 + sy)), int(min(h, y1 - sy))
-        if x1 - x0 < 2 or y1 - y0 < 2:
-            return None
-        hsv = cv2.cvtColor(image[y0:y1, x0:x1], cv2.COLOR_BGR2HSV).reshape(-1, 3).astype(np.float32)
-        ang = hsv[:, 0] * (2 * np.pi / 180.0)
-        hue = (np.arctan2(np.sin(ang).mean(), np.cos(ang).mean()) % (2 * np.pi)) / (2 * np.pi)
-        return np.array([hue, hsv[:, 1].mean() / 255.0, hsv[:, 2].mean() / 255.0])
-
-    torso = patch(pose.mid("left_shoulder", "right_shoulder"), pose.mid("left_hip", "right_hip"))
-    if torso is None:
-        return None
-    legs = None
-    if pose.has("left_knee", "right_knee", min_conf=MIN_CONF):
-        legs = patch(pose.mid("left_hip", "right_hip"), pose.mid("left_knee", "right_knee"))
-    return np.concatenate([torso, legs if legs is not None else torso])
+def signature(pose: Pose) -> dict:
+    return {"ratios": limb_ratios(pose)}
 
 
-def signature(pose: Pose, image: np.ndarray) -> dict:
-    return {"ratios": limb_ratios(pose), "colour": clothing_colour(pose, image)}
+def similarity(a: dict, b: dict, widths: bool = True) -> float | None:
+    """0..1 body-shape similarity, or None when too little is visible to compare.
 
-
-def similarity(a: dict, b: dict) -> float | None:
-    """0..1 body similarity, or None when too little is visible to compare."""
+    Shoulder and hip width collapse in a side view, so set ``widths=False`` when the two
+    signatures come from different cameras. Clothing is ignored: cadets wear one uniform.
+    """
     ra, rb = a["ratios"], b["ratios"]
     both = np.isfinite(ra) & np.isfinite(rb)
+    if not widths:
+        both[list(_WIDTHS)] = False
     if both.sum() < 5:
         return None
     rel = np.abs(ra[both] - rb[both]) / (0.5 * (ra[both] + rb[both]) + 1e-6)
-    shape = float(np.exp(-np.median(rel) / 0.10))
-    ca, cb = a.get("colour"), b.get("colour")
-    if ca is None or cb is None:
-        return shape
-    dh = np.minimum(abs(ca[[0, 3]] - cb[[0, 3]]), 1 - abs(ca[[0, 3]] - cb[[0, 3]])) * 2  # hue is circular
-    d = np.concatenate([dh, abs(ca[[1, 2, 4, 5]] - cb[[1, 2, 4, 5]])])
-    colour = float(np.exp(-d.mean() / 0.15))
-    return 0.7 * shape + 0.3 * colour
+    return float(np.exp(-np.median(rel) / 0.10))

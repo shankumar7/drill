@@ -24,6 +24,7 @@ from backend.drill.evaluator import Observation, PositionResult, evaluate, main_
 from backend.drill.features import DEFAULT_HEIGHT_CM
 from backend.drill.rules import Position
 from backend.drill.take import _dedupe
+from backend.identity.squad import SquadMemory
 from backend.pose.skeleton import Pose
 from backend.tracking import CameraDetection, MultiCameraTracker, TrackerConfig
 
@@ -51,12 +52,16 @@ class SquadEngine:
         calibrations: dict[str, GroundPlaneMapper],
         config: TrackerConfig | None = None,
         window_s: float = 8.0,
+        memory: SquadMemory | None = None,
     ) -> None:
         self.camera_ids = {name: i for i, name in enumerate(calibrations)}
         self.camera_names = {i: name for name, i in self.camera_ids.items()}
         self.tracker = MultiCameraTracker({self.camera_ids[n]: m for n, m in calibrations.items()}, config)
         self.cadets: dict[int, CadetState] = {}
         self.window_s = window_s
+        self.memory = memory or SquadMemory()
+        self.gone: dict[int, CadetState] = {}  # cadets the tracker gave up on: they may come back
+        self._new: dict[int, int] = {}  # new IDs still being compared with missing cadets -> tries left
         self.heights: dict[str, float] = {}  # cadet name -> height
 
     @classmethod
@@ -68,7 +73,9 @@ class SquadEngine:
             raise FileNotFoundError(f"No camera calibrations in {folder}")
         return cls(mappers, **kwargs)
 
-    def step(self, poses_by_camera: dict[str, list[Pose]], t: float) -> list[CadetState]:
+    def step(
+        self, poses_by_camera: dict[str, list[Pose]], t: float, images: dict[str, np.ndarray] | None = None
+    ) -> list[CadetState]:
         """Feed all cameras' poses for one time step; returns confirmed cadets."""
         detections: list[CameraDetection] = []
         lookup: dict[tuple[int, int], Pose] = {}
@@ -80,6 +87,8 @@ class SquadEngine:
                 detections.append(CameraDetection(cam, pose.foot_point, float(pose.score), k))
                 lookup[(cam, k)] = pose
         tracks = self.tracker.update(detections, t)
+        if images is not None:
+            self._restore_ids(tracks, lookup, images, t)
         alive = set()
         for track in tracks:
             cadet = self.cadets.setdefault(track.track_id, CadetState(track.track_id))
@@ -104,13 +113,46 @@ class SquadEngine:
         for track_id in list(self.cadets):
             cadet = self.cadets[track_id]
             if track_id not in known:
-                del self.cadets[track_id]
+                self.gone[track_id] = self.cadets.pop(track_id)
             elif track_id not in alive:
                 cadet.visible = False
                 cadet.latest_poses = {}
             else:
                 cadet.visible = True
         return [self.cadets[i] for i in sorted(alive)]
+
+    def _restore_ids(self, tracks, lookup: dict, images: dict[str, np.ndarray], t: float) -> None:
+        """A brand-new ID that looks like a missing cadet gets that cadet's ID and name back."""
+        seen = {tr.track_id for tr in tracks if tr.views}
+        for track in tracks:
+            poses = {self.camera_names[c]: lookup[(c, k)] for c, k in track.views.items() if (c, k) in lookup}
+            if not poses:
+                continue
+            new = track.track_id not in self.cadets and track.track_id not in self.gone
+            if new and track.track_id not in self._new:
+                self._new[track.track_id] = 20  # try for ~2 s (his face may not show at once)
+            tries = self._new.get(track.track_id)
+            if tries is None:
+                self.memory.learn(track.track_id, poses, images, t)
+                continue
+            missing = [i for i in [*self.cadets, *self.gone] if i not in seen and i not in self._new]
+            old_id = None
+            if missing:
+                faces, bodies = self.memory.describe(poses, images)
+                old_id = self.memory.recognise(faces, bodies, missing)
+            if old_id is None:
+                self._new[track.track_id] = tries - 1
+                if tries <= 1 or not missing:
+                    del self._new[track.track_id]  # a genuinely new cadet
+                    self.memory.learn(track.track_id, poses, images, t)
+                continue
+            previous = self.gone.pop(old_id, None) or self.cadets.pop(old_id)
+            self.cadets.pop(track.track_id, None)
+            del self._new[track.track_id]
+            self.tracker.tracks = [x for x in self.tracker.tracks if x is track or x.track_id != old_id]
+            track.track_id, track.slot, track.cadet_name = old_id, previous.slot, previous.name
+            previous.history.clear()  # judge him on what he does now
+            self.cadets[old_id] = previous
 
     def roll_call(self, names_by_slot: dict[str, str], ranks: int, heights: dict[str, float] | None = None) -> dict[str, int]:
         """Attach names to cadets by formation slot (R1-F1 = front rank, right marker).

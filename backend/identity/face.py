@@ -12,6 +12,9 @@ import numpy as np
 
 LOGGER = logging.getLogger(__name__)
 
+# narrower faces (pixels in the camera frame) give unreliable embeddings: measured on the drill
+# footage, different people scored up to 0.65 below this size and 0.49 above it
+MIN_FACE_PX = 20
 ARCFACE_TEMPLATE = np.array(
     [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]], dtype=np.float32
 )  # fmt: skip
@@ -104,9 +107,9 @@ class FaceEngine:
         vec = self.rec.run(None, {self.rec.get_inputs()[0].name: blob})[0].reshape(-1)
         return (vec / (np.linalg.norm(vec) + 1e-9)).astype(np.float32)
 
-    def best_face(self, image: np.ndarray, min_size: int = 20) -> tuple[np.ndarray, float] | None:
+    def best_face(self, image: np.ndarray, min_px: float = MIN_FACE_PX) -> tuple[np.ndarray, float] | None:
         """Embedding of the largest confident face in ``image`` (a head crop or a portrait)."""
-        faces = [f for f in self.detect(image) if f[0][2] - f[0][0] >= min_size * max(image.shape[:2]) / 160]
+        faces = [f for f in self.detect(image) if f[0][2] - f[0][0] >= min_px]
         if not faces:
             return None
         box, kps, score = max(faces, key=lambda f: (f[0][2] - f[0][0]) * (f[0][3] - f[0][1]))
