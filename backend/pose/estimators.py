@@ -96,7 +96,7 @@ class YoloPoseEstimator:
 class RtmPoseEstimator:
     schema = "halpe26"
 
-    def __init__(self, mode: str = "balanced", device: str | None = None):
+    def __init__(self, mode: str = "balanced", device: str | None = None, tensorrt: bool = False, trt_cache: str | Path | None = None):
         from rtmlib import BodyWithFeet
 
         device = device or best_device()
@@ -105,6 +105,40 @@ class RtmPoseEstimator:
             _preload_onnxruntime_cuda()
         self.model = BodyWithFeet(mode=mode, backend=backend, device=device)
         self.name = f"rtmpose-halpe26:{mode}"
+        self.tensorrt = False
+        if tensorrt and device == "cuda":
+            self.tensorrt = self._enable_tensorrt(trt_cache)
+
+    def _enable_tensorrt(self, cache: str | Path | None) -> bool:
+        """Run both networks through TensorRT (FP16, engines cached on disk). Any failure
+        leaves the normal CUDA sessions in place."""
+        try:
+            import os
+
+            import onnxruntime as ort
+            import tensorrt_libs
+
+            os.add_dll_directory(os.path.dirname(tensorrt_libs.__file__))
+            if "TensorrtExecutionProvider" not in ort.get_available_providers():
+                return False
+            cache_dir = Path(cache) if cache else Path("trt_cache")
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            options = {
+                "trt_fp16_enable": True, "trt_engine_cache_enable": True, "trt_engine_cache_path": str(cache_dir),
+                "trt_timing_cache_enable": True,
+                # the detector's NMS/TopK part is not supported by TensorRT: leave it to CUDA
+                "trt_op_types_to_exclude": "TopK,NonMaxSuppression,NonZero,Loop,If",
+            }  # fmt: skip
+            sessions = {}
+            for name, net in (("det", self.model.det_model), ("pose", self.model.pose_model)):
+                path = getattr(net, "onnx_model", None) or net.session._model_path
+                sessions[name] = ort.InferenceSession(path, providers=[("TensorrtExecutionProvider", options), "CUDAExecutionProvider"])
+            self.model.det_model.session = sessions["det"]
+            self.model.pose_model.session = sessions["pose"]
+            return True
+        except Exception as exc:  # noqa: BLE001 - TensorRT is an optional speed-up
+            LOGGER.warning("TensorRT unavailable (%s); using CUDA", exc)
+            return False
 
     def __call__(self, image: np.ndarray) -> list[Pose]:
         keypoints, scores = self.model(image)
@@ -170,7 +204,7 @@ def create_estimator(kind: str = "auto", **kwargs) -> PoseEstimator:
     """``kind``: "auto", "rtmpose" or "yolo"."""
     if kind in ("auto", "rtmpose"):
         try:
-            return RtmPoseEstimator(**{k: v for k, v in kwargs.items() if k in ("mode", "device")})
+            return RtmPoseEstimator(**{k: v for k, v in kwargs.items() if k in ("mode", "device", "tensorrt", "trt_cache")})
         except Exception as exc:  # model download blocked, rtmlib missing, ...
             if kind == "rtmpose":
                 raise

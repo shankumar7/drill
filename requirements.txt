@@ -14,3 +14,4 @@ imageio-ffmpeg
 pytest
 openai-whisper  # offline voice commands (model downloads to data/app/models/whisper)
 speechbrain  # speaker verification (model downloads to data/app/models/ecapa)
+tensorrt-cu12-libs>=10.8,<11  # optional: TensorRT speed-up for live pose (engines cached in data/app/models/trt_cache)

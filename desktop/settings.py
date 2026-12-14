@@ -47,6 +47,7 @@ class Settings:
     recordings_dir: str = ""  # Record page; empty = data/footage/Recordings in the project
     record_resolution: str = "1280x720"
     record_fps: int = 30
+    use_tensorrt: bool = True  # RTMPose through TensorRT FP16 (falls back to CUDA if unavailable)
     live_detect_every: int = 4  # live: run the person detector every N frames (1 = every frame)
     pass_mark: float = 80.0  # overall score needed for PASS (every check must also pass)
     rtm_mode: str = "balanced"  # RTMPose size: lightweight | balanced | performance
@@ -100,4 +101,6 @@ class Settings:
         if self.device != "auto":
             kwargs["device"] = self.device
         kwargs["mode"] = self.rtm_mode
+        kwargs["tensorrt"] = self.use_tensorrt
+        kwargs["trt_cache"] = str(data_dir() / "models" / "trt_cache")
         return kwargs

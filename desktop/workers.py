@@ -59,7 +59,7 @@ _estimator_lock = threading.Lock()
 def get_estimator(settings: Settings):
     """Load (once) the pose model chosen in settings."""
     global _estimator, _estimator_key
-    key = (settings.pose_model, settings.yolo_weights, settings.device, settings.rtm_mode)
+    key = (settings.pose_model, settings.yolo_weights, settings.device, settings.rtm_mode, settings.use_tensorrt)
     with _estimator_lock:
         if _estimator is None or _estimator_key != key:
             weights = Path(settings.yolo_weights)
