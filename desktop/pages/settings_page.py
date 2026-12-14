@@ -242,6 +242,8 @@ class SettingsPage(QWidget):
         self.coach_language = QComboBox()
         self.coach_language.addItems(["English", "Hindi", "Hinglish"])
         form.addRow("Language", self.coach_language)
+        form.addRow("", self._hint("The AI model phrases English. Hindi and Hinglish use the instructor-written drill "
+                                   "cues (from the précis wording); they are exact and need no AI."))
         self.coach_url = QLineEdit()
         form.addRow("Ollama address", self.coach_url)
         test = QPushButton("Test AI coach")
@@ -259,9 +261,31 @@ class SettingsPage(QWidget):
     def _test_coach(self) -> None:
         from backend.coach import LocalModel
 
-        ok, message = LocalModel(self.coach_model.currentText().strip(), self.coach_url.text().strip()).status()
-        self.coach_status.setText(("✓ " if ok else "✗ ") + message)
-        self.coach_status.setStyleSheet(f"color: {'#2e7d32' if ok else '#b00020'}; font-weight: 600;")
+        from PySide6.QtCore import QThread
+
+        from desktop.threads import retire
+
+        class Probe(QThread):  # starting Ollama can take ~20 s: keep the window responsive
+            result = Signal(bool, str)
+
+            def __init__(self, model) -> None:
+                super().__init__()
+                self.model = model
+
+            def run(self) -> None:
+                self.model.ensure_running()
+                self.result.emit(*self.model.status())
+
+        def show(ok: bool, message: str) -> None:
+            self.coach_status.setText(("✓ " if ok else "✗ ") + message)
+            self.coach_status.setStyleSheet(f"color: {'#2e7d32' if ok else '#b00020'}; font-weight: 600;")
+
+        retire(getattr(self, "_coach_probe", None))
+        self.coach_status.setText("Starting the AI coach…")
+        self.coach_status.setStyleSheet("")
+        self._coach_probe = Probe(LocalModel(self.coach_model.currentText().strip(), self.coach_url.text().strip()))
+        self._coach_probe.result.connect(show)
+        self._coach_probe.start()
 
     def _data_tab(self) -> QWidget:
         page, form = self._page()

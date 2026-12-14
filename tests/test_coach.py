@@ -64,20 +64,21 @@ def test_ai_answer_is_used_when_it_sticks_to_the_facts():
         return {
             "summary": "Close the heels first.",
             "corrections": [f"{c['check']}: {c['cue']}" for c in sheet["corrections"]],
-            "encouragement": "Arms are correct.",
         }
 
     coaching = ai_coaching(result, FakeModel(answer))
-    assert coaching.source == "AI coach (fake:1b)"
-    assert coaching.summary == "Close the heels first."
+    assert coaching.source.startswith("AI coach (fake:1b")
+    assert coaching.summary.endswith("Close the heels first.")
     assert len(coaching.steps) == n
+    assert all("measured" in s and "target" in s for s in coaching.steps)  # values come from the app
+    assert coaching.good == rule_coaching(result).good  # "correct" never comes from the model
     assert coaching.verdict == result.verdict and coaching.score == result.score  # never changed
 
 
 def test_ai_answer_with_invented_numbers_is_rejected():
     result = _faulty_savdhan()
     n = len(corrections(result))
-    bad = {"summary": "Your score is really 97.", "corrections": ["Fix it."] * n, "encouragement": ""}
+    bad = {"summary": "Your score is really 97.", "corrections": ["Fix this fault right now please."] * n}
     coaching = ai_coaching(result, FakeModel(bad))
     assert coaching.source == "drill cues"
     assert "rejected" in coaching.note
@@ -85,9 +86,20 @@ def test_ai_answer_with_invented_numbers_is_rejected():
 
 def test_ai_answer_that_drops_corrections_is_rejected():
     result = _faulty_savdhan()
-    bad = {"summary": "Good effort.", "corrections": [], "encouragement": ""}
+    bad = {"summary": "Good effort.", "corrections": []}
     coaching = ai_coaching(result, FakeModel(bad))
     assert coaching.source == "drill cues" and "rejected" in coaching.note
+
+
+def test_ai_answer_with_the_wrong_side_is_rejected():
+    result = _faulty_savdhan()
+    fixes = corrections(result)
+    steps = []
+    for i, c in enumerate(fixes):
+        text = f"Step {i}: correct the {c.title.lower()} at once, cadet"
+        steps.append(text.replace("left", "right") if "left" in c.cue.lower() else text)
+    coaching = ai_coaching(result, FakeModel({"summary": "Brace up.", "corrections": steps}))
+    assert coaching.source == "drill cues" and "left side" in coaching.note
 
 
 def test_offline_model_falls_back_to_drill_cues():
@@ -100,8 +112,8 @@ def test_offline_model_falls_back_to_drill_cues():
 def test_model_only_sees_the_measured_facts():
     result = _faulty_savdhan()
     sheet = facts(result, rule_coaching(result))
-    assert set(sheet) == {"position", "verdict", "score", "corrections", "correct", "instructor_to_check", "not_seen_by_cameras"}
-    assert all({"check", "measured", "target", "cue"} <= set(c) for c in sheet["corrections"])
+    assert set(sheet) == {"position", "verdict", "corrections"}
+    assert all({"n", "check", "cue", "too"} <= set(c) for c in sheet["corrections"])
 
 
 def test_coaching_is_saved_with_the_result(tmp_path):
@@ -112,3 +124,41 @@ def test_coaching_is_saved_with_the_result(tmp_path):
     store.save_result(session, cid, result, coaching=rule_coaching(result).as_text())
     [row] = store.results(cid)
     assert "heels together" in row["coaching"].lower()
+
+
+def test_ai_answer_with_duplicate_steps_is_rejected():
+    result = _faulty_savdhan()
+    n = len(corrections(result))
+    same = {"summary": "Brace up.", "corrections": ["Keep both knees braced and straight now"] * n}
+    coaching = ai_coaching(result, FakeModel(same))
+    assert coaching.source == "drill cues" and "same instruction" in coaching.note
+
+
+def test_translated_cue_tables_cover_every_cue_with_the_right_side():
+    from backend.coach.coach import CUES, CUES_HINDI, CUES_HINGLISH
+
+    left = {"Hindi": ("बायाँ", "बाएँ", "बाईं"), "Hinglish": ("Bayan", "bayan")}
+    right = {"Hindi": ("दायाँ", "दाएँ", "दाईं"), "Hinglish": ("Dahina", "dahine", "Dahini", "dahini", "dahina")}
+    for lang, table in (("Hindi", CUES_HINDI), ("Hinglish", CUES_HINGLISH)):
+        assert set(table) == set(CUES), lang
+        for rid, (high, low) in CUES.items():
+            for en, tr in ((high, table[rid][0]), (low, table[rid][1])):
+                assert bool(en) == bool(tr), (lang, rid)  # same directions translated
+                if not tr:
+                    continue
+                if rid.startswith("left_"):
+                    assert any(w in tr for w in left[lang]) and not any(w in tr for w in right[lang]), (lang, rid)
+                if rid.startswith("right_"):
+                    assert any(w in tr for w in right[lang]) and not any(w in tr for w in left[lang]), (lang, rid)
+
+
+def test_hindi_and_hinglish_never_use_the_ai_model():
+    result = _faulty_savdhan()
+    model = FakeModel(error=AssertionError("must not be called"))
+    for lang in ("Hindi", "Hinglish"):
+        coaching = ai_coaching(result, model, lang)
+        assert coaching.source == f"drill cues ({lang})" and not coaching.note
+        assert len(coaching.steps) == len(corrections(result))
+    assert model.messages is None
+    hindi = rule_coaching(result, "Hindi")
+    assert any("बायाँ घुटना" in s and "मापा" in s for s in hindi.steps)

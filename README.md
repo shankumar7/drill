@@ -71,7 +71,7 @@ Under the checks, the **Coach** panel lists the corrections that bring the cadet
   - The model gets only the measured facts and never sets a score or verdict.
   - It must answer in a fixed JSON format with one instruction per fault.
   - An answer that invents a number, or drops a correction, is rejected, and the drill cues are shown instead.
-- **Set up once:** `powershell -ExecutionPolicy Bypass -File start_ai_coach.ps1` installs Ollama and downloads `qwen2.5:7b` (4.7 GB; it fits next to the pose model in the RTX 5070's 12 GB). Then choose the model and language under **Settings → AI coach** and press **Test AI coach**.
+- **Set up once:** `powershell -ExecutionPolicy Bypass -File start_ai_coach.ps1` downloads the official portable Ollama into `tools\ollama` and `qwen2.5:7b` (4.7 GB; it fits next to the pose model in the RTX 5070's 12 GB) into `data\ollama`. Nothing is installed in Windows and nothing runs at login: the app starts Ollama in the background (no window) the first time the coach is needed. Then choose the model and language under **Settings → AI coach** and press **Test AI coach**.
 
 ### Keyboard shortcuts
 

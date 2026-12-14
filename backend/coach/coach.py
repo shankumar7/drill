@@ -63,6 +63,82 @@ CUES: dict[str, tuple[str, str]] = {
 }
 
 
+# The same cues in Hindi (Devanagari) and Hinglish, using the précis's own drill words.
+# Written by hand, not by the AI model: a 7B model's drill Hindi swapped left and right
+# and used wrong words, so these tables are the only source for those languages.
+# To be proofread once by an instructor.
+CUES_HINDI: dict[str, tuple[str, str]] = {
+    "heels_together": ("दोनों एड़ियाँ मिला लें, एड़ी से एड़ी छूनी चाहिए।", ""),
+    "feet_30_degrees": ("पंजे अंदर लाएँ: पंजों का कोण 30 डिग्री, इससे अधिक नहीं।", "पंजे बाहर खोलें: पंजों का कोण 30 डिग्री, एड़ियाँ मिली हुई।"),
+    "left_knee_braced": ("", "बायाँ घुटना कसकर सीधा रखें, घुटने की कटोरी ऊपर खींचें।"),
+    "right_knee_braced": ("", "दायाँ घुटना कसकर सीधा रखें, घुटने की कटोरी ऊपर खींचें।"),
+    "left_arm_at_seam": ("बायाँ बाजू अंदर लाएँ: अँगूठा पैंट की सिलाई के साथ।", ""),
+    "right_arm_at_seam": ("दायाँ बाजू अंदर लाएँ: अँगूठा पैंट की सिलाई के साथ।", ""),
+    "left_arm_hanging": ("बायाँ बाजू सीधा नीचे लटकाएँ, शरीर के साथ मिला हुआ।", ""),
+    "right_arm_hanging": ("दायाँ बाजू सीधा नीचे लटकाएँ, शरीर के साथ मिला हुआ।", ""),
+    "body_upright": ("सीधे खड़े रहें: पेट अंदर, छाती उठी हुई।", ""),
+    "no_side_lean": ("बराबर खड़े रहें: वज़न दोनों पैरों पर, किसी तरफ़ झुकाव नहीं।", ""),
+    "neck_to_collar": ("गर्दन कॉलर के साथ मिलाएँ, ठोड़ी ऊपर।", ""),
+    "shoulders_level": ("कंधे बराबर रखें और पीछे खींचें।", ""),
+    "heel_gap_12in": ("एड़ियाँ बहुत दूर हैं: एड़ी से एड़ी 12 इंच (30 सेमी)।", "बायाँ पैर बाहर ले जाएँ: एड़ी से एड़ी 12 इंच (30 सेमी)।"),
+    "toe_gap_18in": ("पंजे बहुत दूर हैं: पंजे से पंजा 18 इंच (46 सेमी)।", "पैर खोलें: पंजे से पंजा 18 इंच (46 सेमी)।"),
+    "hands_behind_back": ("", "दोनों हाथ पूरी तरह पीछे ले जाएँ।"),
+    "hands_clasped_behind": ("हाथ कमर के निचले हिस्से पर पीछे पकड़ें: बायाँ हाथ नीचे, दायाँ हाथ ऊपर।", ""),
+    "salute_right_hand": ("सलामी दाएँ हाथ से दें; बायाँ बाजू नीचे बगल में।", ""),
+    "salute_upper_arm_level": ("दाईं कोहनी कंधे की ऊँचाई तक नीचे लाएँ।", "दाईं कोहनी कंधे की ऊँचाई तक ऊपर उठाएँ, बाजू बगल में बाहर।"),
+    "salute_hand_at_eyebrow": ("तर्जनी उँगली दाईं भौंह पर लाएँ।", ""),
+    "salute_forearm_angle": ("कोहनी और मोड़ें: हाथ भौंह के पास लाएँ।", "कोहनी थोड़ी खोलें: कलाई सिर की ओर तिरछी।"),
+}
+CUES_HINGLISH: dict[str, tuple[str, str]] = {
+    "heels_together": ("Dono erhiyan mila lo, erhi se erhi chhuni chahiye.", ""),
+    "feet_30_degrees": ("Panje andar lao: panjon ka angle 30 degree, isse zyada nahi.", "Panje bahar kholo: panjon ka angle 30 degree, erhiyan mili hui."),
+    "left_knee_braced": ("", "Bayan ghutna kas ke seedha rakho, ghutne ki katori upar khincho."),
+    "right_knee_braced": ("", "Dahina ghutna kas ke seedha rakho, ghutne ki katori upar khincho."),
+    "left_arm_at_seam": ("Bayan baju andar lao: angutha pant ki silai ke sath.", ""),
+    "right_arm_at_seam": ("Dahina baju andar lao: angutha pant ki silai ke sath.", ""),
+    "left_arm_hanging": ("Bayan baju seedha neeche latkao, jism ke sath mila hua.", ""),
+    "right_arm_hanging": ("Dahina baju seedha neeche latkao, jism ke sath mila hua.", ""),
+    "body_upright": ("Seedhe khade raho: pet andar, chhati uthi hui.", ""),
+    "no_side_lean": ("Barabar khade raho: wazan dono pairon par, kisi taraf jhukao nahi.", ""),
+    "neck_to_collar": ("Gardan collar ke sath milao, chin upar.", ""),
+    "shoulders_level": ("Kandhe barabar rakho aur pichhe khincho.", ""),
+    "heel_gap_12in": ("Erhiyan bahut door hain: erhi se erhi 12 inch (30 cm).", "Bayan pair bahar le jao: erhi se erhi 12 inch (30 cm)."),
+    "toe_gap_18in": ("Panje bahut door hain: panja se panja 18 inch (46 cm).", "Pair kholo: panja se panja 18 inch (46 cm)."),
+    "hands_behind_back": ("", "Dono haath poori tarah pichhe le jao."),
+    "hands_clasped_behind": ("Haath kamar ke neeche pichhe pakdo: bayan haath neeche, dahina haath upar.", ""),
+    "salute_right_hand": ("Salute dahine haath se do; bayan baju neeche bagal mein.", ""),
+    "salute_upper_arm_level": ("Dahini kohni kandhe ki unchai tak neeche lao.", "Dahini kohni kandhe ki unchai tak upar uthao, baju bagal mein bahar."),
+    "salute_hand_at_eyebrow": ("Tarjani ungli dahini bhaun par lao.", ""),
+    "salute_forearm_angle": ("Kohni aur modo: haath bhaun ke paas lao.", "Kohni thodi kholo: kalai sir ki taraf tirchhi."),
+}
+CUE_TABLES = {"English": CUES, "Hindi": CUES_HINDI, "Hinglish": CUES_HINGLISH}
+
+# Fixed wording per language: (measured/target, summaries)
+TEXT = {
+    "English": {
+        "detail": "(measured {value}, target {target})",
+        "wrong": "Wrong position: the cadet held {detected} instead of {position}.",
+        "unseen": "No camera saw this position clearly enough to coach it.",
+        "perfect": "Perfect on every check the cameras could see. Hold it exactly like this.",
+        "fixes": "{n} correction{s} to reach a perfect {position}, most important first.",
+    },
+    "Hindi": {
+        "detail": "(मापा {value}, लक्ष्य {target})",
+        "wrong": "गलत पोज़ीशन: कैडेट ने {position} की जगह {detected} किया।",
+        "unseen": "किसी कैमरे ने यह पोज़ीशन साफ़ नहीं देखी।",
+        "perfect": "कैमरों से दिखी हर जाँच में बिल्कुल सही। ठीक ऐसे ही खड़े रहें।",
+        "fixes": "सही {position} के लिए {n} सुधार, सबसे ज़रूरी पहले।",
+    },
+    "Hinglish": {
+        "detail": "(naapa {value}, target {target})",
+        "wrong": "Galat position: cadet ne {position} ki jagah {detected} kiya.",
+        "unseen": "Kisi camera ne yeh position saaf nahi dekhi.",
+        "perfect": "Camera ne jo dekha, sab bilkul sahi. Bilkul aise hi khade raho.",
+        "fixes": "Perfect {position} ke liye {n} sudhar, sabse zaroori pehle.",
+    },
+}
+
+
 @dataclass
 class Correction:
     rule_id: str
@@ -138,80 +214,85 @@ def corrections(result) -> list[Correction]:
     return out
 
 
-def rule_coaching(result) -> Coaching:
-    """Coaching from the drill cue table alone (no AI)."""
+def _cue(c: "Correction", language: str) -> str:
+    table = CUE_TABLES.get(language, CUES)
+    high, low = table.get(c.rule_id, ("", ""))
+    return (high if c.direction == "high" else low) or c.cue  # no translation: English cue
+
+
+def _detail(c: "Correction", language: str) -> str:
+    target = c.target.replace(" °", "°")
+    return TEXT.get(language, TEXT["English"])["detail"].format(value=_with_unit(c.value, c.unit), target=target)
+
+
+def rule_coaching(result, language: str = "English") -> Coaching:
+    """Coaching from the drill cue tables alone (no AI), in English, Hindi or Hinglish."""
+    from backend.drill.rules import POSITION_TITLES
+
+    text = TEXT.get(language, TEXT["English"])
     fixes = corrections(result)
     good = [r.rule.title for r in result.rules if r.status == "pass"]
     instructor = [r.rule.title for r in result.rules if r.status == "not_measurable"]
     not_seen = [r.rule.title for r in result.rules if r.status == "not_evaluable"]
     verdict = result.verdict
     if verdict == "WRONG POSITION" and result.detected is not None:
-        from backend.drill.rules import POSITION_TITLES
-
-        summary = f"Wrong position: the cadet held {POSITION_TITLES[result.detected]} instead of {result.title}."
+        summary = text["wrong"].format(detected=POSITION_TITLES[result.detected], position=result.title)
     elif verdict == "NOT EVALUABLE":
-        summary = "No camera saw this position clearly enough to coach it."
+        summary = text["unseen"]
     elif not fixes:
-        summary = "Perfect on every check the cameras could see. Hold it exactly like this."
+        summary = text["perfect"]
     else:
         n = len(fixes)
-        summary = f"{n} correction{'s' if n != 1 else ''} to reach a perfect {result.title}, most important first."
-    steps = []
-    for c in fixes:
-        detail = f"(measured {_with_unit(c.value, c.unit)}, target {c.target.replace(' °', '°')})"
-        steps.append(f"{c.cue} {detail}")
+        summary = text["fixes"].format(n=n, s="s" if n != 1 else "", position=result.title)
+    steps = [f"{_cue(c, language)} {_detail(c, language)}" for c in fixes]
+    source = "drill cues" if language == "English" else f"drill cues ({language})"
     return Coaching(
-        result.title, verdict, result.score, summary, steps, good, instructor, not_seen, corrections=fixes,
+        result.title, verdict, result.score, summary, steps, good, instructor, not_seen, source=source, corrections=fixes,
     )  # fmt: skip
 
 
 # ------------------------------------------------------------------- AI coach
 
 SYSTEM_PROMPT = """You are an experienced drill instructor (Indian Army / NCC) coaching one cadet towards a perfect {position}.
-You receive facts measured by cameras. Rules:
-- Use ONLY these facts. Never invent a check, a measurement or a number.
-- Never change, question or recompute the score or the verdict.
-- One correction per item in "corrections", in the same order, as a short word-of-command style instruction the cadet can act on immediately. You may use the cue and the précis wording; you may quote the measured and target values exactly as given.
-- "summary": one or two sentences: the overall picture and the single most important fix.
-- "encouragement": one short line naming what was already correct (from "correct"), or empty.
-- Plain, simple {language}. No markdown."""
-
+You receive the faults that cameras measured, numbered in order of importance. Rules:
+- Write exactly one instruction for every numbered correction, in the same order. Never merge two corrections (left and right are separate) and never add one.
+- Each instruction: one clear word-of-command style sentence of 8 to 25 words, saying which body part to move and how, built from its "cue" and the précis wording. Do not write any numbers or measurements; the app adds them.
+- "summary": one or two sentences: the overall picture and the single most important fix, no numbers.
+- Use only these facts. Never mention a check that is not listed, never judge the score or the verdict.
+- Plain, simple English. No markdown."""
 
 def facts(result, rule_based: Coaching) -> dict:
     """The only information the AI coach is given."""
     return {
         "position": result.title,
         "verdict": result.verdict,
-        "score": None if result.score is None else round(result.score),
         "corrections": [
             {
+                "n": i,
                 "check": c.title,
                 "status": c.status,
-                "measured": _with_unit(c.value, c.unit),
-                "target": c.target,
                 "too": "much" if c.direction == "high" else "little",
                 "cue": c.cue,
                 "precis": c.instruction,
             }
-            for c in rule_based.corrections
+            for i, c in enumerate(rule_based.corrections, 1)
         ],
-        "correct": rule_based.good,
-        "instructor_to_check": rule_based.instructor_checks,
-        "not_seen_by_cameras": rule_based.not_seen,
     }
 
 
-RESPONSE_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "summary": {"type": "string"},
-        "corrections": {"type": "array", "items": {"type": "string"}},
-        "encouragement": {"type": "string"},
-    },
-    "required": ["summary", "corrections", "encouragement"],
-}
+def response_schema(n: int) -> dict:
+    """JSON the model must produce: exactly one instruction per fault."""
+    return {
+        "type": "object",
+        "properties": {
+            "summary": {"type": "string"},
+            "corrections": {"type": "array", "items": {"type": "string"}, "minItems": n, "maxItems": n},
+        },
+        "required": ["summary", "corrections"],
+    }
 
-_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
 
 def _allowed_numbers(fact_sheet: dict) -> set[float]:
@@ -221,37 +302,57 @@ def _allowed_numbers(fact_sheet: dict) -> set[float]:
     return allowed
 
 
+_SIDE = {"left": re.compile(r"\bleft\b", re.I), "right": re.compile(r"\bright\b", re.I)}
+
+
 def check_answer(answer: dict, fact_sheet: dict) -> str:
     """Why an AI answer must be rejected ("" = it is fine)."""
     if not isinstance(answer, dict):
         return "not a JSON object"
-    summary, steps, extra = answer.get("summary"), answer.get("corrections"), answer.get("encouragement", "")
+    summary, steps = answer.get("summary"), answer.get("corrections")
     if not isinstance(summary, str) or not summary.strip():
         return "no summary"
     if not isinstance(steps, list) or not all(isinstance(s, str) and s.strip() for s in steps):
         return "corrections are not a list of sentences"
     if len(steps) != len(fact_sheet["corrections"]):
         return f"gave {len(steps)} corrections for {len(fact_sheet['corrections'])} faults"
+    if len({" ".join(x.lower().split()) for x in steps}) != len(steps):
+        return "two corrections have the same instruction"
     allowed = _allowed_numbers(fact_sheet)
-    for text in [summary, extra, *steps]:
+    for text in [summary, *steps]:
         for n in _NUMBER.findall(str(text)):
             if not any(abs(float(n) - a) < 0.6 for a in allowed):
                 return f"mentioned a number ({n}) that was not measured"
+    for step, fact in zip(steps, fact_sheet["corrections"]):
+        if len(step.split()) < 4:
+            return f"instruction too vague: {step!r}"
+        # left/right must survive exactly: a swapped side is a wrong instruction
+        for side, other in (("left", "right"), ("right", "left")):
+            in_cue = _SIDE[side].search(fact["cue"]) and not _SIDE[other].search(fact["cue"])
+            if in_cue and (not _SIDE[side].search(step) or _SIDE[other].search(step)):
+                return f"instruction {fact['n']} does not keep the {side} side"
     return ""
 
 
 def ai_coaching(result, model, language: str = "English") -> Coaching:
-    """Coaching phrased by the local model; falls back to the drill cues on any problem."""
-    base = rule_coaching(result)
-    if result.verdict == "NOT EVALUABLE":
-        return base
+    """Coaching phrased by the local model; falls back to the drill cues on any problem.
+
+    The AI phrases English only. Hindi and Hinglish come from the hand-written cue
+    tables: the local model's drill Hindi was not reliable (it swapped sides).
+
+    The model only rewrites the wording of each correction and the summary. The
+    measured and target values, what is already correct, what the instructor must
+    check and what no camera saw always come from the measurements themselves."""
+    base = rule_coaching(result, language)
+    if language != "English" or result.verdict == "NOT EVALUABLE" or not base.corrections:
+        return base  # nothing to phrase: the drill cues already say it
     fact_sheet = facts(result, base)
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT.format(position=result.title, language=language)},
+        {"role": "system", "content": SYSTEM_PROMPT.format(position=result.title)},
         {"role": "user", "content": json.dumps(fact_sheet, ensure_ascii=False, indent=1)},
     ]
     try:
-        answer = model.chat_json(messages, RESPONSE_SCHEMA)
+        answer = model.chat_json(messages, response_schema(len(base.corrections)))
     except Exception as exc:  # noqa: BLE001 - model offline, timeout, bad JSON
         base.note = f"AI coach unavailable ({exc}); showing drill cues."
         return base
@@ -259,10 +360,15 @@ def ai_coaching(result, model, language: str = "English") -> Coaching:
     if problem:
         base.note = f"AI answer rejected ({problem}); showing drill cues."
         return base
-    good = [answer["encouragement"].strip()] if answer.get("encouragement", "").strip() else []
+    summary = answer["summary"].strip()
+    if result.verdict == "WRONG POSITION":
+        summary = f"{base.summary} {summary}"
+    steps = []
+    for text, c in zip(answer["corrections"], base.corrections):
+        text = text.strip().rstrip(".।")
+        steps.append(f"{text}. {_detail(c, language)}")
     return Coaching(
-        base.position, base.verdict, base.score, answer["summary"].strip(),
-        [s.strip() for s in answer["corrections"]], good, base.instructor_checks, base.not_seen,
+        base.position, base.verdict, base.score, summary, steps, base.good, base.instructor_checks, base.not_seen,
         source=f"AI coach ({model.name})", corrections=base.corrections,
     )  # fmt: skip
 

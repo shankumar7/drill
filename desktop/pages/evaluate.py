@@ -321,12 +321,12 @@ class EvaluatePage(QWidget):
         self.badge.set_result(best.title, best.score, best.verdict, detail)
         self.rules.set_rules(rule_rows(best))
         self._set_result_actions(True)
-        self.coaching = rule_coaching(best)  # instant, offline drill cues
+        self.coaching = rule_coaching(best, self.settings.coach_language)  # instant, offline drill cues
         self.coach.show_coaching(self.coaching)
         self.coach.set_busy(False)
         # A recorded take is coached by the AI straight away; live results change every
         # second, so there the instructor asks for it with the button.
-        if n_holds is not None and self.settings.coach_ai:
+        if n_holds is not None and self.settings.coach_ai and self.settings.coach_language == "English":
             self._ask_coach(auto=True)
 
     def _ask_coach(self, auto: bool = False) -> None:

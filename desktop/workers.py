@@ -39,13 +39,14 @@ class CoachWorker(QThread):
 
         try:
             model = LocalModel(self.settings.coach_model, self.settings.coach_url, timeout_s=60.0)
+            model.ensure_running()
             if self.quiet and not model.status()[0]:
                 self.done.emit(self.result_obj, None)
                 return
             coaching = ai_coaching(self.result_obj, model, self.settings.coach_language)
         except Exception as exc:  # noqa: BLE001 - never lose the coaching over the AI
             logging.getLogger("drilleval").exception("AI coach failed")
-            coaching = rule_coaching(self.result_obj)
+            coaching = rule_coaching(self.result_obj, self.settings.coach_language)
             coaching.note = f"AI coach failed ({exc}); showing drill cues."
         self.done.emit(self.result_obj, coaching)
 
@@ -72,6 +73,17 @@ def get_estimator(settings: Settings):
     return _estimator
 
 
+def _warm_coach(settings: Settings) -> None:
+    from backend.coach import LocalModel
+
+    try:
+        model = LocalModel(settings.coach_model, settings.coach_url)
+        if model.ensure_running() and model.status()[0]:
+            model.warm()
+    except Exception:  # noqa: BLE001 - the coach falls back to drill cues
+        logging.getLogger("drilleval").info("AI coach warm-up skipped", exc_info=True)
+
+
 class ModelWarmup(QThread):
     """Load the pose model and run it once on a blank frame when the app opens, so the
     first evaluation starts at once instead of pausing to load weights and CUDA kernels."""
@@ -90,6 +102,8 @@ class ModelWarmup(QThread):
             estimator = get_estimator(self.settings)
             estimator(np.zeros((480, 640, 3), dtype=np.uint8))
             self.ready.emit(estimator.name)
+            if self.settings.coach_ai:  # load the AI coach too (plain thread: never blocks closing)
+                threading.Thread(target=_warm_coach, args=(self.settings,), daemon=True).start()
         except Exception as exc:  # the first evaluation will retry and show the error
             traceback.print_exc()
             self.failed.emit(f"{type(exc).__name__}: {exc}")

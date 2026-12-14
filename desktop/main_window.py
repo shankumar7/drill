@@ -198,5 +198,8 @@ class MainWindow(QMainWindow):
         self.cameras.shutdown()
         self.record.shutdown()
         wait_all()
+        from backend.coach.local_model import stop_started_server
+
+        stop_started_server()  # free the GPU memory the AI coach holds
         self.store.close()
         super().closeEvent(event)
