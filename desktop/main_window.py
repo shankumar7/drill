@@ -8,6 +8,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -130,6 +131,15 @@ class MainWindow(QMainWindow):
         self.mic_btn.setIconSize(QSize(22, 22))
         self.mic_btn.setToolTip("Listen for the instructor's drill commands (Savdhan, Vishram, Aaram se, Salute, Tej chaal, Dheere chaal, Tham)")
         side.addWidget(self.mic_btn)
+        self.enroll_btn = QPushButton("Enrol instructor voice")
+        self.enroll_btn.setToolTip("Say 5 drill commands so only your voice is obeyed")
+        self.enroll_btn.clicked.connect(self._enroll_voice)
+        side.addWidget(self.enroll_btn)
+        self.lock_box = QCheckBox("Obey only enrolled voice")
+        self.lock_box.setChecked(self.settings.voice_lock)
+        self.lock_box.setStyleSheet("color: #e6dcc3; padding: 2px 18px;")
+        self.lock_box.toggled.connect(self._lock_toggled)
+        side.addWidget(self.lock_box)
         self.voice_text = QLabel("")
         self.voice_text.setObjectName("SidebarFooter")
         self.voice_text.setWordWrap(True)
@@ -138,6 +148,8 @@ class MainWindow(QMainWindow):
         self.voice.status.connect(lambda t: self.voice_text.setText(t))
         self.voice.heard.connect(lambda t: self.voice_text.setText(f"Heard: {t}"))
         self.voice.command.connect(self._voice_command)
+        self.voice.enroll_progress.connect(self._enroll_progress)
+        self.voice.enrolled.connect(self._enroll_done)
         self.mic_btn.toggled.connect(self._toggle_voice)
         self.footer = QLabel("")
         self.footer.setObjectName("SidebarFooter")
@@ -181,6 +193,28 @@ class MainWindow(QMainWindow):
                 self.mic_btn.blockSignals(False)
         else:
             self.voice.stop()
+
+    def _enroll_voice(self) -> None:
+        if not self.mic_btn.isChecked():
+            self.mic_btn.setChecked(True)
+        if not self.voice.active:
+            return
+        self.voice_text.setText("Enrolling: loading models…")
+        self.voice.enroll()
+
+    def _enroll_progress(self, done: int, needed: int) -> None:
+        self.voice_text.setText(f"Enrolling instructor voice: say a command ({done}/{needed})")
+
+    def _enroll_done(self) -> None:
+        self.voice_text.setText("Instructor voice enrolled")
+        self.enroll_btn.setText("Re-enrol instructor voice")
+
+    def _lock_toggled(self, on: bool) -> None:
+        self.settings.voice_lock = on
+        try:
+            self.settings.save()
+        except OSError:
+            pass
 
     def _voice_command(self, cmd) -> None:
         self.show_page_named("evaluate")

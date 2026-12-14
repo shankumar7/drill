@@ -41,3 +41,18 @@ def test_segmenter_cuts_one_utterance():
 
 def test_prompt_echo_is_not_a_command():
     assert match_command("आराम से, सामने सलामी, " * 6) is None
+
+
+def test_voice_profile_accepts_owner_and_rejects_others(tmp_path):
+    from backend.voice.speaker import VoiceProfile
+
+    rng = np.random.default_rng(1)
+    owner = rng.normal(size=192)
+    profile = VoiceProfile(tmp_path / "p.npy")
+    assert not profile.enrolled
+    profile.set([owner + rng.normal(scale=0.3, size=192) for _ in range(5)])
+    assert VoiceProfile(tmp_path / "p.npy").enrolled  # persisted
+    assert profile.matches(owner + rng.normal(scale=0.3, size=192))
+    assert not profile.matches(rng.normal(size=192))
+    profile.clear()
+    assert not (tmp_path / "p.npy").exists()

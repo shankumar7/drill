@@ -11,6 +11,7 @@ from PySide6.QtMultimedia import QAudioFormat, QAudioSource, QMediaDevices
 
 from backend.voice import SAMPLE_RATE, Segmenter, VoiceCommand, match_command
 from backend.voice.recognizer import Recognizer
+from backend.voice.speaker import SpeakerEncoder, VoiceProfile
 from desktop.settings import Settings, data_dir
 from desktop.threads import retire
 
@@ -24,9 +25,18 @@ class RecognitionWorker(QThread):
     heard = Signal(str)
     command = Signal(object)  # VoiceCommand
     failed = Signal(str)
+    enroll_progress = Signal(int, int)  # captured, needed
+    enrolled = Signal()
+
+    ENROLL_CLIPS = 5
 
     def __init__(self, settings: Settings) -> None:
         super().__init__()
+        self.settings = settings
+        self.profile = VoiceProfile(data_dir() / "voice_profile.npy")
+        self.encoder = SpeakerEncoder(data_dir() / "models" / "ecapa", settings.device)
+        self.enrolling = False
+        self._clips: list = []
         self.recognizer = Recognizer(settings.voice_model, data_dir() / "models" / "whisper", settings.device)
         self.jobs: queue.Queue = queue.Queue()
 
@@ -36,6 +46,22 @@ class RecognitionWorker(QThread):
 
     def stop(self) -> None:
         self.jobs.put(None)
+
+    def start_enrollment(self) -> None:
+        self._clips = []
+        self.enrolling = True
+        self.enroll_progress.emit(0, self.ENROLL_CLIPS)
+
+    def _enroll(self, audio) -> None:
+        if len(audio) < 8000:  # under 0.5 s: too short to characterise a voice
+            self.status.emit("Too short: say the command again")
+            return
+        self._clips.append(self.encoder.embed(audio))
+        self.enroll_progress.emit(len(self._clips), self.ENROLL_CLIPS)
+        if len(self._clips) >= self.ENROLL_CLIPS:
+            self.enrolling = False
+            self.profile.set(self._clips)
+            self.enrolled.emit()
 
     def run(self) -> None:
         try:
@@ -51,6 +77,14 @@ class RecognitionWorker(QThread):
             if audio is None:
                 return
             try:
+                if self.enrolling:
+                    self._enroll(audio)
+                    continue
+                if self.settings.voice_lock and self.profile.enrolled:
+                    score = self.profile.score(self.encoder.embed(audio))
+                    if score < self.settings.voice_threshold:
+                        self.status.emit(f"Ignored: not the instructor's voice ({score:.2f})")
+                        continue
                 text = self.recognizer.transcribe(audio)
             except Exception:  # noqa: BLE001 - keep listening
                 LOGGER.exception("Speech recognition failed")
@@ -70,6 +104,8 @@ class VoiceListener(QObject):
     heard = Signal(str)
     command = Signal(object)  # VoiceCommand
     level = Signal(float)
+    enroll_progress = Signal(int, int)
+    enrolled = Signal()
 
     def __init__(self, settings: Settings, parent=None) -> None:
         super().__init__(parent)
@@ -104,10 +140,26 @@ class VoiceListener(QObject):
         self.worker.heard.connect(self.heard)
         self.worker.command.connect(self.command)
         self.worker.failed.connect(self._failed)
+        self.worker.enroll_progress.connect(self.enroll_progress)
+        self.worker.enrolled.connect(self.enrolled)
         self.worker.start()
         self.timer.start(40)
         self.active = True
         self.status.emit(f"Mic: {device.description()}")
+
+    def enroll(self) -> None:
+        """Record the instructor's voice: the next few spoken commands become the profile."""
+        self.start()
+        if self.worker is not None:
+            self.worker.start_enrollment()
+
+    def profile_enrolled(self) -> bool:
+        return VoiceProfile(data_dir() / "voice_profile.npy").enrolled
+
+    def clear_profile(self) -> None:
+        VoiceProfile(data_dir() / "voice_profile.npy").clear()
+        if self.worker is not None:
+            self.worker.profile.clear()
 
     def _failed(self, message: str) -> None:
         self.stop()

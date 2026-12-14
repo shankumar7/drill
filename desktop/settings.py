@@ -56,6 +56,8 @@ class Settings:
     coach_url: str = "http://127.0.0.1:11434"
     coach_language: str = "English"  # English | Hindi | Hinglish
     voice_model: str = "small"  # Whisper size for voice commands: base | small | medium
+    voice_lock: bool = True  # obey only the enrolled instructor voice (once one is enrolled)
+    voice_threshold: float = 0.35  # speaker match needed (cosine similarity)
     voice_enabled: bool = False  # listen on the microphone when the app starts
 
     def camera_kwargs(self, role: str) -> dict:
