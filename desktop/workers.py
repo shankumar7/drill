@@ -168,10 +168,11 @@ class LiveWorker(QThread):
     WINDOW_S = 6.0
     EVAL_EVERY_S = 0.5
 
-    def __init__(self, cameras: dict[str, str], position, height_cm: float, settings: Settings, portraits: list | None = None) -> None:
+    def __init__(self, cameras: dict[str, str], position, height_cm: float, settings: Settings, portraits: list | None = None, use_measured_height: bool = False) -> None:
         super().__init__()
         self.portraits = portraits or []  # the cadet's registered photos (BGR): his face is the target
         self.lock = None
+        self.use_measured_height = use_measured_height  # no cadet chosen: judge with the measured height
         self._relock = threading.Event()
         self.cameras = {view: dev for view, dev in cameras.items() if dev.strip()}
         self.position = position
@@ -218,6 +219,12 @@ class LiveWorker(QThread):
                 sources[view] = LiveCameraSource(device, view, clock_start=start, **self.settings.camera_kwargs(view))
             self.status.emit(f"Live: {', '.join(sources)}")
             lock = self.lock = self._make_lock() if self.settings.lock_target else None
+            from backend.calibration.ground_plane import GroundPlaneMapper
+            from backend.calibration.height import HeightEstimator
+
+            ruler = HeightEstimator(
+                {v: GroundPlaneMapper.load(data_dir() / "calibration" / f"{v}.yaml") for v in sources}, self.settings.camera_hfov
+            )
             history: deque[Observation] = deque()
             last_eval = 0.0
             last_box: dict[str, tuple[float, object]] = {}  # view -> (time seen, bbox)
@@ -233,6 +240,7 @@ class LiveWorker(QThread):
                 if self._relock.is_set() and lock is not None:
                     self._relock.clear()
                     lock.reset()
+                    ruler.reset()
                     last_box.clear()
 
                 def work(kv):
@@ -252,12 +260,19 @@ class LiveWorker(QThread):
                     if subject is not None:
                         last_box[view] = (frame.timestamp, subject.bbox)
                         history.append(Observation(frame.timestamp, view, subject))  # raw pose for measuring
+                        ruler.add(view, subject, frame.image.shape)
                         subject = smoothers[view](subject, frame.timestamp)  # smoothed pose for drawing
                     shown[view] = (frame.image, subject)
                 if shown:
                     self.frames.emit(shown)
                 if lock is not None and now_status_due(self):
-                    self.status.emit(f"Live: {', '.join(sources)} · {lock.status()}")
+                    text = f"Live: {', '.join(sources)} · {lock.status()}"
+                    measured = ruler.height_cm()
+                    if measured is not None:
+                        text += f" · height {measured:.0f} cm ({len(ruler.per_camera())} camera(s))"
+                        if self.use_measured_height:
+                            self.height_cm = measured
+                    self.status.emit(text)
                 now = time.monotonic() - start
                 while history and history[0].t < now - self.WINDOW_S:
                     history.popleft()

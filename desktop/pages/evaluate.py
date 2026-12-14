@@ -469,7 +469,7 @@ class EvaluatePage(QWidget):
         self.last_frames = {}
         for tile in self.tiles.values():
             tile.clear_frame()
-        self.live = LiveWorker(self.settings.cameras, self._position(), self._height(), self.settings, self._portraits())
+        self.live = LiveWorker(self.settings.cameras, self._position(), self._height(), self.settings, self._portraits(), self.cadet_box.currentData() is None)
         self.live.frames.connect(self._on_live_frames)
         self.live.result.connect(lambda r: self._show_result(r))
         self.live.status.connect(self.progress_label.setText)
