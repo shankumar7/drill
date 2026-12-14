@@ -93,6 +93,22 @@ class YoloPoseEstimator:
         return [Pose(kps[i], "coco17", boxes[i, :4], float(boxes[i, 4])) for i in range(len(kps))]
 
 
+class _Serialised:
+    """One ``run`` at a time: a TensorRT engine aborts the process when two camera threads
+    execute it together."""
+
+    def __init__(self, session) -> None:
+        self._session = session
+        self._lock = threading.Lock()
+
+    def run(self, *args, **kwargs):
+        with self._lock:
+            return self._session.run(*args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._session, name)
+
+
 class RtmPoseEstimator:
     schema = "halpe26"
 
@@ -133,8 +149,8 @@ class RtmPoseEstimator:
             for name, net in (("det", self.model.det_model), ("pose", self.model.pose_model)):
                 path = getattr(net, "onnx_model", None) or net.session._model_path
                 sessions[name] = ort.InferenceSession(path, providers=[("TensorrtExecutionProvider", options), "CUDAExecutionProvider"])
-            self.model.det_model.session = sessions["det"]
-            self.model.pose_model.session = sessions["pose"]
+            self.model.det_model.session = _Serialised(sessions["det"])
+            self.model.pose_model.session = _Serialised(sessions["pose"])
             return True
         except Exception as exc:  # noqa: BLE001 - TensorRT is an optional speed-up
             LOGGER.warning("TensorRT unavailable (%s); using CUDA", exc)

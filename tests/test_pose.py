@@ -56,3 +56,27 @@ def test_box_tracker_detects_only_every_n_frames():
     for _ in range(8):
         assert len(tracker(image)) == 1
     assert est.model.detections == 2  # frames 0 and 4
+
+
+def test_tensorrt_sessions_run_one_at_a_time():
+    import threading
+    import time
+
+    from backend.pose.estimators import _Serialised
+
+    class Session:
+        active = peak = 0
+
+        def run(self):
+            Session.active += 1
+            Session.peak = max(Session.peak, Session.active)
+            time.sleep(0.02)
+            Session.active -= 1
+
+    wrapped = _Serialised(Session())
+    threads = [threading.Thread(target=wrapped.run) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert Session.peak == 1
