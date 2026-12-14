@@ -31,3 +31,28 @@ def test_pose_cache_round_trip(tmp_path):
     assert set(loaded) == {0, 1} and loaded[1] == []
     np.testing.assert_allclose(loaded[0][0].keypoints, standing_pose().keypoints, atol=0.01)
     assert cache.load(video, "other-model") is None
+
+
+def test_box_tracker_detects_only_every_n_frames():
+    import numpy as np
+
+    from backend.pose.estimators import BoxTracker, RtmPoseEstimator
+
+    class FakeModel:
+        detections = 0
+
+        def det_model(self, image):
+            self.detections += 1
+            return np.array([[10, 10, 90, 190]], dtype=np.float32)
+
+        def pose_model(self, image, bboxes):
+            kp = np.array([[[20 + i, 30 + i] for i in range(26)]], dtype=np.float32)
+            return kp, np.full((1, 26), 0.9, dtype=np.float32)
+
+    est = RtmPoseEstimator.__new__(RtmPoseEstimator)
+    est.model = FakeModel()
+    tracker = BoxTracker(est, detect_every=4)
+    image = np.zeros((200, 100, 3), dtype=np.uint8)
+    for _ in range(8):
+        assert len(tracker(image)) == 1
+    assert est.model.detections == 2  # frames 0 and 4

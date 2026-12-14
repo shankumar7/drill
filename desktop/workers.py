@@ -187,12 +187,15 @@ class LiveWorker(QThread):
             last_eval = 0.0
             last_box: dict[str, tuple[float, object]] = {}  # view -> (time seen, bbox)
             smoothers = {view: PoseSmoother() for view in sources}  # steady live skeleton
+            # run the person detector only every few frames per camera (RTMPose only)
+            make = getattr(estimator, "new_tracker", None)
+            runners = {view: (make(self.settings.live_detect_every) if make else estimator) for view in sources}
             while not self._stop.is_set():
                 shown = {}
                 latest = {view: src.latest() for view, src in sources.items()}
                 latest = {view: frame for view, frame in latest.items() if frame is not None}
                 # estimate every camera's newest frame at the same time
-                poses = dict(zip(latest, pool.map(lambda f: estimator(f.image), latest.values())))
+                poses = dict(zip(latest, pool.map(lambda kv: runners[kv[0]](kv[1].image), latest.items())))
                 for view, frame in latest.items():
                     seen = last_box.get(view)
                     # follow the same cadet; re-pick only after 1 s out of view

@@ -108,12 +108,61 @@ class RtmPoseEstimator:
 
     def __call__(self, image: np.ndarray) -> list[Pose]:
         keypoints, scores = self.model(image)
+        return self._poses(keypoints, scores)
+
+    @staticmethod
+    def _poses(keypoints, scores) -> list[Pose]:
         poses = []
         for kp, sc in zip(keypoints, scores):
             pts = np.column_stack([kp, sc])
             visible = pts[pts[:, 2] > 0.3, :2]
             bbox = np.concatenate([visible.min(0), visible.max(0)]) if len(visible) else np.zeros(4)
             poses.append(Pose(pts, "halpe26", bbox, float(np.mean(sc))))
+        return poses
+
+    def new_tracker(self, detect_every: int = 4) -> "BoxTracker":
+        return BoxTracker(self, detect_every)
+
+
+class BoxTracker:
+    """Live pose for ONE camera that runs the (slow) person detector only every few frames.
+
+    In between, each person's box is predicted from the previous frame's skeleton, so only the
+    pose network runs. A detection is forced when nobody is tracked or the tracked skeleton
+    turns unreliable (e.g. the person left or moved fast), and a new person appears within
+    ``detect_every`` frames.
+    """
+
+    MARGIN = 1.25  # box = skeleton extent grown by this factor
+    MIN_SCORE = 0.35
+
+    def __init__(self, estimator: RtmPoseEstimator, detect_every: int = 4) -> None:
+        self.est = estimator
+        self.every = max(1, detect_every)
+        self.boxes: np.ndarray | None = None
+        self.count = 0
+        self.last_detected = False
+
+    def __call__(self, image: np.ndarray) -> list[Pose]:
+        model = self.est.model
+        detect = self.boxes is None or len(self.boxes) == 0 or self.count % self.every == 0
+        self.count += 1
+        boxes = model.det_model(image) if detect else self.boxes
+        self.last_detected = detect
+        if boxes is None or len(boxes) == 0:
+            self.boxes = None
+            return []
+        keypoints, scores = model.pose_model(image, bboxes=boxes)
+        poses = self.est._poses(keypoints, scores)
+        h, w = image.shape[:2]
+        nxt = []
+        for pose in poses:
+            if pose.score < self.MIN_SCORE or not pose.bbox.any():
+                continue  # unreliable: let the next frame detect again
+            x0, y0, x1, y1 = pose.bbox
+            cx, cy, bw, bh = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) * self.MARGIN, (y1 - y0) * self.MARGIN
+            nxt.append([max(0, cx - bw / 2), max(0, cy - bh / 2), min(w - 1, cx + bw / 2), min(h - 1, cy + bh / 2)])
+        self.boxes = np.array(nxt, dtype=np.float32) if len(nxt) == len(poses) else None
         return poses
 
 
