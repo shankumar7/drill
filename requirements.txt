@@ -15,3 +15,4 @@ pytest
 openai-whisper  # offline voice commands (model downloads to data/app/models/whisper)
 speechbrain  # speaker verification (model downloads to data/app/models/ecapa)
 tensorrt-cu12-libs>=10.8,<11  # optional: TensorRT speed-up for live pose (engines cached in data/app/models/trt_cache)
+# face re-identification models: unzip https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip into data/app/models/insightface/buffalo_l

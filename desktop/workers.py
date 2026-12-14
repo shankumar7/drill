@@ -146,6 +146,17 @@ class TakeWorker(QThread):
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
+_last_status = {}
+
+
+def now_status_due(worker) -> bool:
+    t = time.monotonic()
+    if t - _last_status.get(id(worker), 0) > 1.0:
+        _last_status[id(worker)] = t
+        return True
+    return False
+
+
 class LiveWorker(QThread):
     """Read live cameras, estimate pose, and re-evaluate the last few seconds."""
 
@@ -157,8 +168,11 @@ class LiveWorker(QThread):
     WINDOW_S = 6.0
     EVAL_EVERY_S = 0.5
 
-    def __init__(self, cameras: dict[str, str], position, height_cm: float, settings: Settings) -> None:
+    def __init__(self, cameras: dict[str, str], position, height_cm: float, settings: Settings, portraits: list | None = None) -> None:
         super().__init__()
+        self.portraits = portraits or []  # the cadet's registered photos (BGR): his face is the target
+        self.lock = None
+        self._relock = threading.Event()
         self.cameras = {view: dev for view, dev in cameras.items() if dev.strip()}
         self.position = position
         self.height_cm = height_cm
@@ -167,6 +181,20 @@ class LiveWorker(QThread):
 
     def stop(self) -> None:
         self._stop.set()
+
+    def relock(self) -> None:
+        """Forget the target: the next person in front of the cameras becomes the cadet."""
+        self._relock.set()
+
+    def _make_lock(self):
+        from backend.identity import TargetLock
+        from backend.identity.face import FaceEngine
+
+        lock = TargetLock(FaceEngine(data_dir() / "models" / "insightface" / "buffalo_l", self.settings.device))
+        for photo in self.portraits:
+            if lock.enrol_from_photo(photo):
+                break
+        return lock
 
     def run(self) -> None:
         sources: dict[str, LiveCameraSource] = {}
@@ -183,6 +211,7 @@ class LiveWorker(QThread):
                 device = int(dev) if dev.strip().isdigit() else dev.strip()
                 sources[view] = LiveCameraSource(device, view, clock_start=start, **self.settings.camera_kwargs(view))
             self.status.emit(f"Live: {', '.join(sources)}")
+            lock = self.lock = self._make_lock() if self.settings.lock_target else None
             history: deque[Observation] = deque()
             last_eval = 0.0
             last_box: dict[str, tuple[float, object]] = {}  # view -> (time seen, bbox)
@@ -195,12 +224,25 @@ class LiveWorker(QThread):
                 latest = {view: src.latest() for view, src in sources.items()}
                 latest = {view: frame for view, frame in latest.items() if frame is not None}
                 # estimate every camera's newest frame at the same time
-                poses = dict(zip(latest, pool.map(lambda kv: runners[kv[0]](kv[1].image), latest.items())))
+                if self._relock.is_set() and lock is not None:
+                    self._relock.clear()
+                    lock.reset()
+                    last_box.clear()
+
+                def work(kv):
+                    view, frame = kv
+                    found = runners[view](frame.image)
+                    if lock is None:
+                        return found, None
+                    return found, lock.select(view, frame.image, found, frame.timestamp)
+
+                poses = dict(zip(latest, pool.map(work, latest.items())))
                 for view, frame in latest.items():
                     seen = last_box.get(view)
                     # follow the same cadet; re-pick only after 1 s out of view
                     previous = seen[1] if seen and frame.timestamp - seen[0] < 1.0 else None
-                    subject = follow_subject(poses[view], previous)
+                    found, chosen = poses[view]
+                    subject = chosen if lock is not None else follow_subject(found, previous)
                     if subject is not None:
                         last_box[view] = (frame.timestamp, subject.bbox)
                         history.append(Observation(frame.timestamp, view, subject))  # raw pose for measuring
@@ -208,6 +250,8 @@ class LiveWorker(QThread):
                     shown[view] = (frame.image, subject)
                 if shown:
                     self.frames.emit(shown)
+                if lock is not None and now_status_due(self):
+                    self.status.emit(f"Live: {', '.join(sources)} · {lock.status()}")
                 now = time.monotonic() - start
                 while history and history[0].t < now - self.WINDOW_S:
                     history.popleft()

@@ -113,6 +113,10 @@ class EvaluatePage(QWidget):
         bar.addLayout(open_box)
         bar.addStretch(1)
         bar.addWidget(self.run_btn, alignment=Qt.AlignmentFlag.AlignBottom)
+        self.relock_btn = QPushButton("Re-lock cadet")
+        self.relock_btn.setToolTip("Live: forget the locked cadet; the next person in front of the cameras is learned")
+        self.relock_btn.clicked.connect(self.relock_target)
+        bar.addWidget(self.relock_btn, alignment=Qt.AlignmentFlag.AlignBottom)
         root.addLayout(bar)
 
         self.progress = QProgressBar()
@@ -427,6 +431,31 @@ class EvaluatePage(QWidget):
 
     # ------------------------------------------------------------------ live
 
+    def _portraits(self) -> list:
+        """The chosen cadet's registered photos, front first, for recognising him on the cameras."""
+        import cv2
+        import numpy as np
+
+        from backend.store.photos import load_photos
+        from desktop.settings import data_dir
+
+        cid = self.cadet_box.currentData()
+        if not cid:
+            return []
+        photos = load_photos(data_dir(), cid)
+        images = [photos[k] for k in ("front",) if k in photos]
+        cadet = self.store.cadet(cid)
+        if cadet is not None and cadet.photo:
+            decoded = cv2.imdecode(np.frombuffer(cadet.photo, np.uint8), cv2.IMREAD_COLOR)
+            if decoded is not None:
+                images.append(decoded)
+        return images
+
+    def relock_target(self) -> None:
+        if self.live is not None:
+            self.live.relock()
+            self.progress_label.setText("Re-locking: the next person in front of the cameras becomes the cadet")
+
     def _toggle_live(self) -> None:
         if self.live is not None:
             self.live.stop()
@@ -440,7 +469,7 @@ class EvaluatePage(QWidget):
         self.last_frames = {}
         for tile in self.tiles.values():
             tile.clear_frame()
-        self.live = LiveWorker(self.settings.cameras, self._position(), self._height(), self.settings)
+        self.live = LiveWorker(self.settings.cameras, self._position(), self._height(), self.settings, self._portraits())
         self.live.frames.connect(self._on_live_frames)
         self.live.result.connect(lambda r: self._show_result(r))
         self.live.status.connect(self.progress_label.setText)
