@@ -247,6 +247,29 @@ class EvaluatePage(QWidget):
         if expected is not None:
             self.position_box.setCurrentIndex(self.position_box.findData(expected))
 
+    def apply_voice_command(self, position, halt: bool) -> str:
+        """Instructor's spoken command: halt stops the live feed; a drill command switches to
+        that drill and starts evaluating (live cameras, or the chosen take). Returns a message."""
+        live_source = self.source_box.currentIndex() == 1
+        if halt:
+            if self.live is not None:
+                self._toggle_live()
+                return "Halt: live evaluation stopped"
+            return "Halt"
+        index = self.position_box.findData(position)
+        if index >= 0:
+            self.position_box.setCurrentIndex(index)
+        title = POSITION_TITLES[position]
+        if live_source:
+            if self.live is not None:
+                self._toggle_live()  # restart so the new drill is judged
+            self._toggle_live()
+            return f"{title}: evaluating live"
+        if getattr(self, "take_dir", None) and self.run_btn.isEnabled():
+            self._run()
+            return f"{title}: evaluating take"
+        return f"{title}: selected"
+
     def _run(self) -> None:
         if self.source_box.currentIndex() == 1:
             self._toggle_live()

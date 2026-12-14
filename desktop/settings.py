@@ -55,6 +55,8 @@ class Settings:
     coach_model: str = "qwen2.5:7b"
     coach_url: str = "http://127.0.0.1:11434"
     coach_language: str = "English"  # English | Hindi | Hinglish
+    voice_model: str = "small"  # Whisper size for voice commands: base | small | medium
+    voice_enabled: bool = False  # listen on the microphone when the app starts
 
     def camera_kwargs(self, role: str) -> dict:
         return {"rotation": int(self.camera_rotation.get(role, 0)), "mirror": bool(self.camera_mirror.get(role, False))}

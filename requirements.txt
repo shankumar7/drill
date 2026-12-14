@@ -12,3 +12,4 @@ rtmlib
 onnxruntime
 imageio-ffmpeg
 pytest
+openai-whisper  # offline voice commands (model downloads to data/app/models/whisper)

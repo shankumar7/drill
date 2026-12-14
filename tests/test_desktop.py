@@ -105,3 +105,15 @@ def test_startup_splash_continues_after_failures_and_timeout(app, tmp_path, monk
     assert got2 and any("timed out" in w for w in got2[0].warnings)
     gate.set()
     slow.loader.wait(10000)
+
+
+def test_voice_command_switches_drill(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("DRILLEVAL_HOME", str(tmp_path))
+    from desktop.main_window import MainWindow
+    from desktop.settings import Settings
+
+    window = MainWindow(settings=Settings(coach_ai=False))
+    window._voice_command(__import__("backend.voice", fromlist=["match_command"]).match_command("Vishram"))
+    assert window.pages.currentWidget() is window.evaluate
+    assert window.evaluate._position().value == "vishram"
+    window._voice_command(__import__("backend.voice", fromlist=["match_command"]).match_command("Tham"))

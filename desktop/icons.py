@@ -46,6 +46,12 @@ def _draw(name: str, p: QPainter) -> None:
         p.drawEllipse(QPointF(12, 12), 6.5, 6.5)
         for a, b in (((12, 2), (12, 7)), ((12, 17), (12, 22)), ((2, 12), (7, 12)), ((17, 12), (22, 12))):
             p.drawLine(QPointF(*a), QPointF(*b))
+    elif name == "mic":
+        p.drawRoundedRect(QRectF(9, 2.5, 6, 11), 3, 3)
+        path.moveTo(5.5, 11); path.cubicTo(5.5, 19, 18.5, 19, 18.5, 11)
+        path.moveTo(12, 17.5); path.lineTo(12, 21.5)
+        path.moveTo(8.5, 21.5); path.lineTo(15.5, 21.5)
+        p.drawPath(path)
     elif name == "settings":  # sliders
         for y, x in ((6, 8), (12, 16), (18, 10)):
             p.drawLine(QPointF(3, y), QPointF(21, y))

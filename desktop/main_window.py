@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from backend.store.db import Store
 from desktop.icons import nav_icon
+from desktop.voice import VoiceListener
 from desktop.threads import retire, wait_all
 from desktop.pages.cadets import CadetsPage
 from desktop.pages.calibration import CalibrationPage
@@ -123,6 +124,21 @@ class MainWindow(QMainWindow):
             side.addWidget(btn)
             QShortcut(QKeySequence(shortcut), self, activated=lambda i=i: self.show_page(i))
         side.addStretch(1)
+        self.mic_btn = QPushButton("Voice commands: off")
+        self.mic_btn.setCheckable(True)
+        self.mic_btn.setIcon(nav_icon("mic"))
+        self.mic_btn.setIconSize(QSize(22, 22))
+        self.mic_btn.setToolTip("Listen for the instructor's drill commands (Savdhan, Vishram, Aaram se, Salute, Tej chaal, Dheere chaal, Tham)")
+        side.addWidget(self.mic_btn)
+        self.voice_text = QLabel("")
+        self.voice_text.setObjectName("SidebarFooter")
+        self.voice_text.setWordWrap(True)
+        side.addWidget(self.voice_text)
+        self.voice = VoiceListener(self.settings, self)
+        self.voice.status.connect(lambda t: self.voice_text.setText(t))
+        self.voice.heard.connect(lambda t: self.voice_text.setText(f"Heard: {t}"))
+        self.voice.command.connect(self._voice_command)
+        self.mic_btn.toggled.connect(self._toggle_voice)
         self.footer = QLabel("")
         self.footer.setObjectName("SidebarFooter")
         self.footer.setWordWrap(True)
@@ -153,6 +169,24 @@ class MainWindow(QMainWindow):
             self.warmup.ready.connect(lambda name: self._set_model_status(f"Pose model ready ({name.split(':')[0]})"))
             self.warmup.failed.connect(lambda _msg: self._set_model_status("Pose model: will load on first evaluation"))
             self.warmup.start()
+
+    def _toggle_voice(self, on: bool) -> None:
+        self.mic_btn.setText("Voice commands: on" if on else "Voice commands: off")
+        if on:
+            self.voice.start()
+            if not self.voice.active:  # no microphone
+                self.mic_btn.blockSignals(True)
+                self.mic_btn.setChecked(False)
+                self.mic_btn.setText("Voice commands: off")
+                self.mic_btn.blockSignals(False)
+        else:
+            self.voice.stop()
+
+    def _voice_command(self, cmd) -> None:
+        self.show_page_named("evaluate")
+        msg = self.evaluate.apply_voice_command(cmd.position, cmd.halt)
+        self.voice_text.setText(f"🎤 {msg}")
+        self.statusBar().showMessage(f"Voice command: {msg}", 8000)
 
     def _settings_saved(self) -> None:
         self.history.refresh()
@@ -206,6 +240,7 @@ class MainWindow(QMainWindow):
             self.dashboard.refresh()
 
     def closeEvent(self, event) -> None:  # noqa: N802
+        self.voice.stop()
         self.warmup.wait(5000)
         self.evaluate.shutdown()
         self.squad.shutdown()
