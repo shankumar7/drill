@@ -84,3 +84,17 @@ def test_pose_smoother_removes_jitter_but_follows_motion():
     for i in range(60, 70):
         out = smoother(Pose(moved, "halpe26", np.array([0, 0, 400, 600.0]), 0.9), i / 30)
     assert np.abs(out.keypoints[:, 0] - moved[:, 0]).mean() < 6
+
+
+def test_video_encoder_writes_a_playable_h264_file(tmp_path):
+    from backend.media.encoder import VideoEncoder
+
+    out = tmp_path / "enc.mp4"
+    enc = VideoEncoder(out, 30, (320, 240))
+    assert enc.isOpened()
+    for i in range(60):
+        enc.write(np.full((240, 320, 3), i * 4 % 255, np.uint8))
+    enc.release()
+    cap = cv2.VideoCapture(str(out))
+    assert int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) == 60 and enc.dropped == 0
+    cap.release()

@@ -32,6 +32,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from backend.media.encoder import VideoEncoder
 from backend.media.cameras import open_capture, orient, parse_device
 
 MIN_FREE_GB = 2.0  # refuse to record with less free space than this
@@ -67,6 +68,7 @@ class CameraStats:
     height: int = 0
     captured: int = 0
     written: int = 0
+    dropped: int = 0  # frames lost because the encoder fell behind
     error: str = ""
 
 
@@ -96,7 +98,7 @@ class _CameraThread:
         self.latest: np.ndarray | None = frame
         self.lock = threading.Lock()
         self.stop_event = threading.Event()
-        self.writer: cv2.VideoWriter | None = None
+        self.writer = None  # VideoEncoder (ffmpeg, NVENC) or cv2.VideoWriter
         self.part_path: Path | None = None
         self.final_path: Path | None = None
         self.log = None
@@ -109,9 +111,11 @@ class _CameraThread:
     def begin(self, folder: Path, t0: float, fps: float) -> None:
         self.final_path = folder / f"{self.role}.mp4"
         self.part_path = folder / f"{self.role}.part.mp4"
-        writer = cv2.VideoWriter(
-            str(self.part_path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (self.stats.width, self.stats.height)
-        )
+        writer = VideoEncoder(self.part_path, fps, (self.stats.width, self.stats.height))
+        if not writer.isOpened():  # no ffmpeg: fall back to OpenCV's own writer
+            writer = cv2.VideoWriter(
+                str(self.part_path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (self.stats.width, self.stats.height)
+            )
         if not writer.isOpened():
             raise RuntimeError(f"Cannot write {self.part_path}")
         log = (folder / f"{self.role}_frames.csv").open("w", encoding="utf-8")
@@ -135,6 +139,7 @@ class _CameraThread:
         if writer is None:
             return None
         writer.release()
+        self.stats.dropped = getattr(writer, "dropped", 0)
         log.close()
         if self.stats.written == 0:
             self.part_path.unlink(missing_ok=True)
