@@ -26,8 +26,32 @@ def main() -> int:
     app.setPalette(light_palette())
     app.setStyleSheet(STYLE)
     app.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "app.ico")))
-    window = MainWindow()
-    window.show()
+    from desktop.settings import Settings
+    from desktop.startup import SplashScreen
+    from backend.store.db import Store
+
+    splash = SplashScreen()
+    splash.show()
+    splash.set_progress(2, "Loading settings…")
+    settings = Settings.load()
+    splash.set_progress(5, "Opening database…")
+    try:
+        store = Store(data_dir() / "drill.db")
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger("drilleval").exception("Database failed to open")
+        splash.add_warning(f"Database error: {exc}")
+        store = None
+    holder: dict = {}
+
+    def open_main(result) -> None:
+        splash.set_progress(98, "Building interface…")
+        window = MainWindow(settings=settings, store=store, startup=result)
+        holder["window"] = window
+        window.showMaximized()  # full screen area, title bar keeps minimize
+        splash.dismiss()
+
+    splash.finished.connect(open_main)
+    splash.start(settings)
     return app.exec()
 
 

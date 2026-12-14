@@ -46,7 +46,7 @@ PAGES = (
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, settings: Settings | None = None, store: Store | None = None) -> None:
+    def __init__(self, settings: Settings | None = None, store: Store | None = None, startup=None) -> None:
         super().__init__()
         self.settings = settings or Settings.load()
         self.store = store or Store(data_dir() / "drill.db")
@@ -136,9 +136,20 @@ class MainWindow(QMainWindow):
 
         # load the pose model in the background so the first evaluation is instant
         self.warmup = ModelWarmup(self.settings)
-        self.warmup.ready.connect(lambda name: self._set_model_status(f"Pose model ready ({name.split(':')[0]})"))
-        self.warmup.failed.connect(lambda _msg: self._set_model_status("Pose model: will load on first evaluation"))
-        self.warmup.start()
+        if startup is not None:  # the splash already loaded the services
+            if startup.pose_name:
+                self.model_status = f"Pose model ready ({startup.pose_name.split(':')[0]})"
+            else:
+                self.model_status = "Pose model: will load on first evaluation"
+            if startup.warnings:
+                self.model_status += "\n⚠ " + "\n⚠ ".join(startup.warnings)
+            self._update_footer()
+            for w in startup.warnings:
+                self.statusBar().showMessage("⚠ " + w, 15000)
+        else:
+            self.warmup.ready.connect(lambda name: self._set_model_status(f"Pose model ready ({name.split(':')[0]})"))
+            self.warmup.failed.connect(lambda _msg: self._set_model_status("Pose model: will load on first evaluation"))
+            self.warmup.start()
 
     def _settings_saved(self) -> None:
         self.history.refresh()

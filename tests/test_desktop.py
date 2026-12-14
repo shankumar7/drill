@@ -65,3 +65,43 @@ def test_wrong_position_is_flagged(app, tmp_path, monkeypatch):
     assert window.evaluate.badge.verdict.text() == "WRONG POSITION"
     assert "commanded" in window.evaluate.badge.detail.text()
     window.close()
+
+
+def test_startup_splash_continues_after_failures_and_timeout(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("DRILLEVAL_HOME", str(tmp_path))
+    import time
+
+    from desktop import startup
+    from desktop.settings import Settings
+
+    def boom(_settings):
+        raise RuntimeError("no GPU")
+
+    monkeypatch.setattr("desktop.workers.get_estimator", boom)
+    settings = Settings(coach_ai=False)
+    splash = startup.SplashScreen(timeout_ms=20000)
+    assert not splash.findChild(QtWidgets.QLabel, "SplashLogo").pixmap().isNull()
+    got = []
+    splash.finished.connect(got.append)
+    splash.start(settings)
+    deadline = time.time() + 15
+    while not got and time.time() < deadline:
+        app.processEvents()
+    assert got and got[0].pose_name is None and got[0].warnings  # failure = warning, not a block
+    splash.loader.wait(5000)
+
+    # a hung service hits the timeout and startup still proceeds
+    import threading
+
+    gate = threading.Event()
+    monkeypatch.setattr("desktop.workers.get_estimator", lambda _s: gate.wait(10))
+    slow = startup.SplashScreen(timeout_ms=200)
+    got2 = []
+    slow.finished.connect(got2.append)
+    slow.start(settings)
+    deadline = time.time() + 5
+    while not got2 and time.time() < deadline:
+        app.processEvents()
+    assert got2 and any("timed out" in w for w in got2[0].warnings)
+    gate.set()
+    slow.loader.wait(10000)
