@@ -36,7 +36,7 @@ QMainWindow, QStackedWidget > QWidget {{ background: {PANEL}; }}
 #Sidebar {{ background: {OLIVE_DARK}; }}
 #Sidebar QPushButton {{
     color: {SAND}; background: transparent; border: none; text-align: left;
-    padding: 12px 18px; font-size: 11pt;
+    padding: 12px 18px; font-size: 11pt; spacing: 14px;
 }}
 #Sidebar QPushButton:checked {{ background: {OLIVE}; color: white; font-weight: 600; }}
 #Sidebar QPushButton:hover:!checked {{ background: #44522a; }}

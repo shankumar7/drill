@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from backend.store.db import Store
+from desktop.icons import nav_icon
 from desktop.threads import retire, wait_all
 from desktop.pages.cadets import CadetsPage
 from desktop.pages.calibration import CalibrationPage
@@ -33,15 +34,15 @@ from desktop.workers import ModelWarmup
 
 # name, sidebar label (with icon), keyboard shortcut
 PAGES = (
-    ("dashboard", "⌂   Dashboard", "Ctrl+1"),
-    ("evaluate", "◎   Evaluate", "Ctrl+2"),
-    ("squad", "▦   Squad", "Ctrl+3"),
-    ("cadets", "☰   Cadets", "Ctrl+4"),
-    ("history", "↗   History", "Ctrl+5"),
-    ("cameras", "◉   Cameras", "Ctrl+6"),
-    ("record", "●   Record footage", "Ctrl+9"),
-    ("calibration", "⌖   Calibration", "Ctrl+7"),
-    ("settings", "⚙   Settings", "Ctrl+8"),
+    ("dashboard", "Dashboard", "Ctrl+1"),
+    ("evaluate", "Evaluate", "Ctrl+2"),
+    ("squad", "Squad", "Ctrl+3"),
+    ("cadets", "Cadets", "Ctrl+4"),
+    ("history", "History", "Ctrl+5"),
+    ("cameras", "Cameras", "Ctrl+6"),
+    ("record", "Record footage", "Ctrl+9"),
+    ("calibration", "Calibration", "Ctrl+7"),
+    ("settings", "Settings", "Ctrl+8"),
 )
 
 
@@ -114,8 +115,10 @@ class MainWindow(QMainWindow):
         for i, (name, label, shortcut) in enumerate(PAGES):
             self.pages.addWidget(self.page_widgets[name])
             btn = QPushButton(label)
+            btn.setIcon(nav_icon(name))
+            btn.setIconSize(QSize(22, 22))
             btn.setCheckable(True)
-            btn.setToolTip(f"{label.split()[-1]}  ({shortcut})")
+            btn.setToolTip(f"{label}  ({shortcut})")
             self.nav.addButton(btn, i)
             side.addWidget(btn)
             QShortcut(QKeySequence(shortcut), self, activated=lambda i=i: self.show_page(i))
