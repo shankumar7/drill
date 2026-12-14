@@ -171,6 +171,8 @@ class LiveWorker(QThread):
     def run(self) -> None:
         sources: dict[str, LiveCameraSource] = {}
         pool = ThreadPoolExecutor(max_workers=max(len(self.cameras), 1), thread_name_prefix="live-pose")
+        judge = ThreadPoolExecutor(max_workers=1, thread_name_prefix="live-judge")  # rules run beside the camera loop
+        pending = None
         try:
             if not self.cameras:
                 raise RuntimeError("No cameras assigned. Choose them on the Cameras page.")
@@ -206,10 +208,16 @@ class LiveWorker(QThread):
                 now = time.monotonic() - start
                 while history and history[0].t < now - self.WINDOW_S:
                     history.popleft()
-                if now - last_eval >= self.EVAL_EVERY_S and history:
+                if pending is not None and pending.done():
+                    try:
+                        self.result.emit(pending.result())
+                    finally:
+                        pending = None
+                if pending is None and now - last_eval >= self.EVAL_EVERY_S and history:
                     last_eval = now
-                    results = evaluate(list(history), self.position, self.height_cm, self.settings.paces_per_min)
-                    self.result.emit(main_result(results, self.position))
+                    window = list(history)
+                    pending = judge.submit(lambda w=window: main_result(
+                        evaluate(w, self.position, self.height_cm, self.settings.paces_per_min), self.position))
                 if not shown:
                     time.sleep(0.01)
         except Exception as exc:
@@ -218,6 +226,7 @@ class LiveWorker(QThread):
             self.failed.emit(f"{type(exc).__name__}: {exc}")
         finally:
             pool.shutdown(wait=True)
+            judge.shutdown(wait=True)
             # release all cameras at once: DirectShow takes about a second per camera
             closers = [threading.Thread(target=src.close, daemon=True) for src in sources.values()]
             for c in closers:
