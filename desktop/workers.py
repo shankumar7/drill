@@ -193,7 +193,10 @@ class LiveWorker(QThread):
         faces = FaceEngine(data_dir() / "models" / "insightface" / "buffalo_l", self.settings.device)
         if faces.available:
             faces.load()  # once, here: the camera threads must not race to load it
-        lock = TargetLock(faces)
+        from backend.calibration.ground_plane import GroundPlaneMapper
+
+        floors = {v: GroundPlaneMapper.load(data_dir() / "calibration" / f"{v}.yaml") for v in self.cameras}
+        lock = TargetLock(faces, floors)
         for photo in self.portraits:
             if lock.enrol_from_photo(photo):
                 break

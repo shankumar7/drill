@@ -2,6 +2,8 @@
 
 * The target is learned once (from the cadet's photo, or by watching the person who steps
   in front of the cameras for ~1 s) as a face embedding plus body-structure signatures.
+* With floor calibration, a camera also knows *where* he is standing: once any camera is
+  sure of him, the others take the person on that spot, whatever angle they see him from.
 * Each camera then follows that person by position from frame to frame, re-checks the
   identity every fraction of a second, and, after he leaves and re-enters the view, finds
   him again by face / body instead of taking whoever is nearest. Nobody else is ever
@@ -37,6 +39,11 @@ REACQUIRE_GAP_S = 1.0  # out of view longer than this: identify again instead of
 VERIFY_S = 0.6
 SEARCH_EVERY_S = 0.15
 ENROL_SAMPLES = 10
+FLOOR_MATCH_CM = 70.0  # a person this close to where he stands is him (calibration + foot-point error)
+FLOOR_REJECT_CM = 150.0  # this far from that spot is certainly someone else
+FLOOR_CLEAR_CM = 40.0  # the next nearest person must be this much further away, or it is ambiguous
+FIX_FRESH_S = 0.5  # floor positions older than this are not used
+FLOOR_TRUST_S = 15.0  # a camera keeps reporting his position this long after it last saw his face
 GALLERY_MAX = 30
 
 
@@ -49,10 +56,12 @@ class _View:
     mode: str = "searching"  # searching | face | body | position
     face_t: float = -1e9  # last time the face confirmed him here
     learned_t: float = -1e9
+    anchor_t: float = -1e9  # identity last established here by face or enrolment
+    fix: tuple[float, np.ndarray] | None = None  # (time, floor x,y cm) as this camera sees him
 
 
 class TargetLock:
-    def __init__(self, faces: FaceEngine | None = None) -> None:
+    def __init__(self, faces: FaceEngine | None = None, floors: dict | None = None) -> None:
         self.faces = faces if faces is not None and faces.available else None
         self._mutex = threading.Lock()
         self.face_gallery: list[np.ndarray] = []
@@ -61,6 +70,43 @@ class TargetLock:
         self._enrol_view: str | None = None
         self._enrol_samples = 0
         self.views: dict[str, _View] = {}
+        # camera -> calibrated GroundPlaneMapper; positions only help when two or more share a floor
+        self.floors = {k: m for k, m in (floors or {}).items() if m.is_ready}
+        if len(self.floors) < 2:
+            self.floors = {}
+
+    # ------------------------------------------------------------------ floor position
+
+    def _floor_xy(self, view: str, pose: Pose) -> np.ndarray | None:
+        """Where this person stands, in floor cm; None without calibration or visible feet."""
+        mapper = self.floors.get(view)
+        if mapper is None or not pose.has("left_ankle", "right_ankle", min_conf=0.3):
+            return None
+        return mapper.transform_points(np.array([pose.foot_point]))[0]
+
+    def _expected_xy(self, view: str, t: float) -> np.ndarray | None:
+        """Where the other cameras see him standing right now."""
+        fixes = [v.fix[1] for n, v in list(self.views.items()) if n != view and v.fix and abs(t - v.fix[0]) < FIX_FRESH_S]
+        return np.median(fixes, axis=0) if fixes else None
+
+    def _report_position(self, view: str, st: _View, pose: Pose, t: float) -> None:
+        # only cameras that identified him themselves report, so a position match cannot confirm itself
+        if t - st.anchor_t < FLOOR_TRUST_S:
+            xy = self._floor_xy(view, pose)
+            if xy is not None:
+                st.fix = (t, xy)
+
+    def _by_floor(self, view: str, cands: list[Pose], expected: np.ndarray) -> tuple[Pose | None, bool]:
+        """(the person standing on his spot, True if the floor position settles the question)."""
+        dist = [(float(np.linalg.norm(xy - expected)), c) for c in cands if (xy := self._floor_xy(view, c)) is not None]
+        if not dist:
+            return None, False
+        dist.sort(key=lambda d: d[0])
+        best, pose = dist[0]
+        if best <= FLOOR_MATCH_CM and (len(dist) == 1 or dist[1][0] - best >= FLOOR_CLEAR_CM):
+            return pose, True
+        # everyone with visible feet is far from the spot: he is not in this picture
+        return None, len(dist) == len(cands) and best > FLOOR_REJECT_CM
 
     # ------------------------------------------------------------------ enrolment
 
@@ -161,6 +207,7 @@ class TargetLock:
         cands = _dedupe(poses)
         if st.last_bbox is not None and t - st.last_t >= REACQUIRE_GAP_S:
             st.last_bbox, st.mode = None, "searching"
+            st.anchor_t, st.fix = -1e9, None
         if not cands:
             return None
         tracked = None
@@ -169,23 +216,45 @@ class TargetLock:
             if _match_cost(st.last_bbox, best) < 1.0:
                 tracked = best
         if not self.enrolled:
-            return self._auto_enrol(view, image, cands, tracked, st, t)
+            chosen = self._auto_enrol(view, image, cands, tracked, st, t)
+            if chosen is not None:
+                self._report_position(view, st, chosen, t)
+            return chosen
+        expected = self._expected_xy(view, t)
+        if expected is not None and t - st.face_t >= VERIFY_S:  # a face seen here just now outranks position
+            pose, settled = self._by_floor(view, cands, expected)
+            if pose is not None:
+                st.last_bbox, st.last_t, st.verified_t, st.mode = pose.bbox.copy(), t, t, "floor"
+                if len(cands) == 1 and t - st.learned_t > 0.5:
+                    st.learned_t = t  # position is sure: learn his shape from this angle
+                    self._learn(view, None, body.signature(pose))
+                return pose
+            if settled:
+                st.last_bbox, st.mode = None, "searching"
+                return None
         if tracked is not None:
             if t - st.verified_t >= VERIFY_S:
                 verdict = self._verify(view, image, tracked, st, t)
                 if verdict is False:
                     tracked, st.last_bbox, st.mode = None, None, "searching"
+                    st.anchor_t, st.fix = -1e9, None
             if tracked is not None:
                 st.last_bbox, st.last_t = tracked.bbox.copy(), t
                 sure = t - st.face_t < LEARN_AFTER_FACE_S or self._backed(view, t)
                 if len(cands) == 1 and sure and t - st.learned_t > 0.5:
                     st.learned_t = t  # e.g. he turns his back: keep learning his shape from this camera
                     self._learn(view, None, body.signature(tracked))
+                if st.mode == "floor":
+                    st.mode = "position"
+                self._report_position(view, st, tracked, t)
                 return tracked
         if t < st.next_search:
             return None
         st.next_search = t + SEARCH_EVERY_S
-        return self._reacquire(view, image, cands, st, t)
+        pose = self._reacquire(view, image, cands, st, t)
+        if pose is not None:
+            self._report_position(view, st, pose, t)
+        return pose
 
     def _verify(self, view: str, image: np.ndarray, pose: Pose, st: _View, t: float) -> bool | None:
         sim, emb = self._face_sim(pose, image)
@@ -195,7 +264,7 @@ class TargetLock:
                 return False
             st.verified_t, st.mode = t, "face"
             if sim >= FACE_ACCEPT:
-                st.face_t = t
+                st.face_t = st.anchor_t = t
             if sim >= FACE_ADD:
                 self._learn(view, emb, sig)
             return True
@@ -226,8 +295,10 @@ class TargetLock:
             if others and score - max(others) < BODY_MARGIN:
                 return None  # cannot tell him from the others by body alone
         st.last_bbox, st.last_t, st.verified_t, st.mode = pose.bbox.copy(), t, t, kind
+        if kind != "face":
+            st.anchor_t = -1e9  # found by body only: not sure enough to tell other cameras where he is
         if kind == "face":
-            st.face_t = t
+            st.face_t = st.anchor_t = t
             if score - 1.0 >= FACE_ADD:
                 self._learn(view, emb, sig)
         return pose
@@ -242,14 +313,20 @@ class TargetLock:
         if not mine:
             # The cadet is asked to stand alone while being learned, so a camera that sees exactly one
             # person now is seeing him from another angle: learn that view's body shape too.
-            if len(cands) != 1:
+            chosen = cands[0] if len(cands) == 1 else None
+            expected = self._expected_xy(view, t)
+            if expected is not None:
+                by_floor, settled = self._by_floor(view, cands, expected)
+                if by_floor is not None or settled:
+                    chosen = by_floor
+            if chosen is None:
                 return None
-            sig = body.signature(cands[0])
+            sig = body.signature(chosen)
             if t - st.learned_t >= 0.1:
                 st.learned_t = t
                 self._learn(view, None, sig)
-            st.last_bbox, st.last_t, st.verified_t, st.mode = cands[0].bbox.copy(), t, t, "position"
-            return cands[0]
+            st.last_bbox, st.last_t, st.verified_t, st.mode = chosen.bbox.copy(), t, t, "position"
+            return chosen
         pose = tracked
         if pose is None:
             pose = max(cands, key=lambda p: p.bbox[3] - p.bbox[1])
@@ -272,4 +349,5 @@ class TargetLock:
                 if done:
                     self.enrolled = True
         st.last_bbox, st.last_t, st.verified_t, st.mode = pose.bbox.copy(), t, t, "position"
+        st.anchor_t = t  # the person being learned is the target by definition
         return pose

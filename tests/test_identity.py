@@ -116,3 +116,40 @@ def test_squad_memory_recognises_by_face_then_body():
     assert memory.recognise([], [body.signature(person(400, **TARGET))], [3]) == 3
     assert memory.recognise([], [body.signature(person(400, **OTHER))], [3]) is None
     assert memory.recognise([], [body.signature(person(400, **TARGET))], [3, 4]) is None  # two missing: unsure
+
+
+class _Floor:
+    """A calibrated camera: floor (cm) = image x shifted by ``shift``."""
+
+    is_ready = True
+
+    def __init__(self, shift: float) -> None:
+        self.shift = shift
+
+    def transform_points(self, pts):
+        return np.column_stack([pts[:, 0] - self.shift, np.zeros(len(pts))])
+
+
+def test_floor_position_picks_the_same_cadet_in_an_uncalibrated_looking_angle():
+    lock = TargetLock(floors={"front": _Floor(0), "side": _Floor(100)})
+    t = 0.0
+    for _ in range(14):  # learned in the front camera, standing at floor x=200
+        lock.select("front", IMG, [person(200, **TARGET)], t)
+        t += 0.1
+    # the side camera sees two people whose builds look nothing like the learned one
+    # (another angle); only the floor position says which is him (image x=300 -> floor x=200)
+    for _ in range(5):
+        lock.select("front", IMG, [person(200, **TARGET)], t)
+        chosen = lock.select("side", IMG, [person(520, **OTHER), person(300, **OTHER)], t)
+        assert chosen is not None and abs((chosen.bbox[0] + chosen.bbox[2]) / 2 - 300) < 40
+        t += 0.1
+    assert lock.camera_mode("side") == "locked (floor)"
+    # he steps out of the side view: a lone bystander standing elsewhere is not taken for him
+    for _ in range(20):  # 2 s in which only the front camera sees him
+        lock.select("front", IMG, [person(200, **TARGET)], t)
+        t += 0.1
+    assert lock.select("side", IMG, [person(600, **TARGET)], t) is None
+
+
+def test_floor_matching_needs_two_calibrated_cameras():
+    assert TargetLock(floors={"front": _Floor(0)}).floors == {}

@@ -70,7 +70,9 @@ class CalibrationPage(QWidget):
         help_text = QLabel(
             "Place four markers at the corners of a measured rectangle on the parade ground. For each camera, "
             "load a frame and click the markers in order: 1 front-right, 2 front-left, 3 rear-left, 4 rear-right "
-            "(“front” = the side the squad faces). Do this once after the cameras are mounted."
+            "(“front” = the side the squad faces). Do this once after the cameras are mounted. Click the same four "
+            "physical markers in every camera: with two or more cameras calibrated, live mode uses the floor "
+            "position to follow the same cadet in all of them."
         )
         help_text.setWordWrap(True)
         help_text.setObjectName("Muted")
