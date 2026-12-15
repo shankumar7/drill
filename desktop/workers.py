@@ -194,6 +194,24 @@ class LiveWorker(QThread):
         """Forget the target: the next person in front of the cameras becomes the cadet."""
         self._relock.set()
 
+    def _load_floors(self):
+        """Each camera's floor calibration, and what is wrong with any that cannot be fully trusted."""
+        from backend.calibration.ground_plane import GroundPlaneMapper
+
+        floors, problems = {}, {}
+        for view in self.cameras:
+            mapper = GroundPlaneMapper.load(data_dir() / "calibration" / f"{view}.yaml")
+            if not mapper.is_ready:
+                continue
+            settings = self.settings.camera_kwargs(view)
+            problem = mapper.problem(settings["rotation"], settings["mirror"])
+            if problem:
+                problems[view] = problem
+            if problem and mapper.width is not None:
+                continue  # certainly wrong; an old file may still be right, so it is kept and flagged
+            floors[view] = mapper
+        return floors, problems
+
     def _make_lock(self):
         from backend.identity import TargetLock
         from backend.identity.face import FaceEngine
@@ -201,9 +219,7 @@ class LiveWorker(QThread):
         faces = FaceEngine(data_dir() / "models" / "insightface" / "buffalo_l", self.settings.device)
         if faces.available:
             faces.load()  # once, here: the camera threads must not race to load it
-        from backend.calibration.ground_plane import GroundPlaneMapper
-
-        floors = {v: GroundPlaneMapper.load(data_dir() / "calibration" / f"{v}.yaml") for v in self.cameras}
+        floors, _ = self._load_floors()
         view = "front" if "front" in self.cameras else next(iter(self.cameras))
         lock = TargetLock(faces, floors, signal_view=view if self.settings.gesture_lock else None)
         for photo in self.portraits:
@@ -228,12 +244,10 @@ class LiveWorker(QThread):
                 sources[view] = LiveCameraSource(device, view, clock_start=start, on_frame=self._wake.set, **self.settings.camera_kwargs(view))
             self.status.emit(f"Live: {', '.join(sources)}")
             lock = self.lock = self._make_lock() if self.settings.lock_target else None
-            from backend.calibration.ground_plane import GroundPlaneMapper
             from backend.calibration.height import HeightEstimator
 
-            ruler = HeightEstimator(
-                {v: GroundPlaneMapper.load(data_dir() / "calibration" / f"{v}.yaml") for v in sources}, self.settings.camera_hfov
-            )
+            floors, problems = self._load_floors()
+            ruler = HeightEstimator(floors, self.settings.camera_hfov)
             history: deque[Observation] = deque()
             last_eval = 0.0
             last_box: dict[str, tuple[float, object]] = {}  # view -> (time seen, bbox)
@@ -254,6 +268,7 @@ class LiveWorker(QThread):
 
             running: dict[str, tuple] = {}  # view -> (frame, future): each camera goes at its own pace
             outbox: dict[str, tuple] = {}  # newest result per camera, waiting for the window
+            seen_sizes: dict[str, tuple] = {}  # view -> (picture shape, calibration)
             while not self._stop.is_set():
                 self._wake.wait(0.05)
                 self._wake.clear()
@@ -269,6 +284,8 @@ class LiveWorker(QThread):
                 for view in done:
                     frame, future = running.pop(view)
                     found, chosen = future.result()
+                    if view in floors:
+                        seen_sizes[view] = (frame.image.shape, floors[view])
                     seen = last_box.get(view)
                     # follow the same cadet; re-pick only after 1 s out of view
                     previous = seen[1] if seen and frame.timestamp - seen[0] < 1.0 else None
@@ -289,11 +306,18 @@ class LiveWorker(QThread):
                     self._ui_busy_since = time.monotonic()
                     self.frames.emit(outbox)
                     outbox = {}
-                if lock is not None and now_status_due(self):
+                if now_status_due(self):
                     offline = [view for view, src in sources.items() if not src.online]
-                    text = f"Live: {', '.join(sources)} · {lock.status()}"
+                    text = f"Live: {', '.join(sources)}"
+                    if lock is not None:
+                        text += f" · {lock.status()}"
                     if offline:
                         text += " · CAMERA OFFLINE: " + ", ".join(offline)
+                    for view, (frame_shape, mapper) in seen_sizes.items():
+                        if not mapper.matches_geometry(frame_shape):
+                            problems[view] = "picture size differs from calibration, calibrate again"
+                    for view, problem in problems.items():
+                        text += f" · {view} {problem}"
                     measured = ruler.height_cm()
                     if measured is not None:
                         text += f" · height {measured:.0f} cm ({len(ruler.per_camera())} camera(s))"

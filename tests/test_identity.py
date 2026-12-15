@@ -123,6 +123,9 @@ class _Floor:
 
     is_ready = True
 
+    def matches_geometry(self, shape) -> bool:
+        return True
+
     def __init__(self, shift: float) -> None:
         self.shift = shift
 

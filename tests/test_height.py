@@ -91,3 +91,34 @@ def test_placement_plan_distances():
     assert p["tapes"]["front"]["FR"] == pytest.approx(364.0, abs=0.1)
     assert p["tapes"]["side"]["RR"] == pytest.approx(364.0, abs=0.1)
     assert list(p["cameras"]) == ["front", "side"]
+
+
+def test_old_or_reoriented_calibrations_are_reported_and_wrong_sizes_not_used():
+    from backend.identity.lock import TargetLock
+
+    mapper = mapper_for(camera(0.0))
+    assert mapper.problem(0, False) is None
+    assert "rotation or mirror" in mapper.problem(180, False) and "rotation or mirror" in mapper.problem(0, True)
+    old = GroundPlaneMapper(mapper.homography)
+    assert "older version" in old.problem() and old.matches_geometry((480, 640, 3))
+
+    lock = TargetLock(floors={"front": mapper, "side": mapper})
+    pose = standing(camera(0.0), 0, 0, 172.0)
+    lock._state("front").shape = (H, W, 3)
+    assert lock._floor_xy("front", pose) is not None
+    lock._state("front").shape = (480, 640, 3)
+    assert lock._floor_xy("front", pose) is None
+
+
+def test_a_camera_that_stops_delivering_pictures_counts_as_offline():
+    import threading
+    import time
+
+    from backend.media.sources import LiveCameraSource
+
+    source = LiveCameraSource.__new__(LiveCameraSource)
+    source._lock, source._offline, source.consecutive_failures = threading.Lock(), False, 0
+    source._last_ok = time.monotonic()
+    assert source.online
+    source._last_ok -= 3.0  # read() is stuck: no error, no frame
+    assert not source.online and source.health == "offline"

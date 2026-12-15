@@ -104,6 +104,7 @@ class LiveCameraSource:
         self.consecutive_failures = 0
         self.failure_threshold = 10
         self._offline = False
+        self._last_ok = time.monotonic()
         self._thread = threading.Thread(target=self._loop, name=f"camera-{view}", daemon=True)
         self._thread.start()
 
@@ -126,6 +127,7 @@ class LiveCameraSource:
             with self._lock:
                 self.consecutive_failures = 0
                 self._offline = False
+                self._last_ok = time.monotonic()
             image = orient(image, self.rotation, self.mirror)
             with self._lock:
                 if self._latest is not None:
@@ -143,15 +145,16 @@ class LiveCameraSource:
             frame, self._latest = self._latest, None
         return frame
 
+    STALL_S = 2.0  # no picture for this long, even without a read error: the feed is frozen
+
     @property
     def online(self) -> bool:
-        with self._lock:
-            return not self._offline
+        return self.health != "offline"
 
     @property
     def health(self) -> str:
         with self._lock:
-            if self._offline:
+            if self._offline or time.monotonic() - self._last_ok > self.STALL_S:
                 return "offline"
             if self.consecutive_failures:
                 return "unstable"

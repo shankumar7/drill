@@ -62,11 +62,19 @@ class GroundPlaneMapper:
             }
             yaml.safe_dump(data, handle)
 
-    def matches_geometry(self, shape: tuple[int, ...], rotation: int = 0, mirror: bool = False) -> bool:
+    def matches_geometry(self, shape: tuple[int, ...]) -> bool:
+        """False when a picture is not the size that was calibrated (unknown for old files)."""
         if self.width is None or self.height is None:
             return True
-        height, width = shape[:2]
-        return (width, height) == (self.width, self.height) and rotation == self.rotation and mirror == self.mirror
+        return (shape[1], shape[0]) == (self.width, self.height)
+
+    def problem(self, rotation: int = 0, mirror: bool = False) -> str | None:
+        """Why this calibration should not be trusted with the camera's current settings."""
+        if self.width is None:
+            return "calibration is from an older version, calibrate again"
+        if (self.rotation, self.mirror) != (rotation, mirror):
+            return "rotation or mirror changed since calibration, calibrate again"
+        return None
 
     def transform_points(self, points: np.ndarray) -> np.ndarray:
         if self.homography is None:

@@ -59,6 +59,7 @@ class _View:
     learned_t: float = -1e9
     anchor_t: float = -1e9  # identity last established here by face or enrolment
     fix: tuple[float, np.ndarray] | None = None  # (time, floor x,y cm) as this camera sees him
+    shape: tuple | None = None  # size of this camera's pictures
 
 
 class TargetLock:
@@ -87,7 +88,10 @@ class TargetLock:
     def _floor_xy(self, view: str, pose: Pose) -> np.ndarray | None:
         """Where this person stands, in floor cm; None without calibration or visible feet."""
         mapper = self.floors.get(view)
+        shape = self.views[view].shape if view in self.views else None
         if mapper is None or not pose.has("left_ankle", "right_ankle", min_conf=0.3):
+            return None
+        if shape is not None and not mapper.matches_geometry(shape):
             return None
         return mapper.transform_points(np.array([pose.foot_point]))[0]
 
@@ -225,6 +229,7 @@ class TargetLock:
         """The target among ``poses`` seen by camera ``view`` at time ``t``, or None."""
         with self._mutex:
             st = self._state(view)
+            st.shape = image.shape
             cands = _dedupe(poses)
             if st.last_bbox is not None and t - st.last_t >= REACQUIRE_GAP_S:
                 st.last_bbox, st.mode = None, "searching"

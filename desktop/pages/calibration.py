@@ -61,6 +61,7 @@ class CalibrationPage(QWidget):
         super().__init__()
         self.settings = settings
         self.image: np.ndarray | None = None
+        self.orientation = {"rotation": 0, "mirror": False}  # applied to the picture being clicked
         self.points: list[tuple[float, float]] = []
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 16, 20, 16)
@@ -144,6 +145,7 @@ class CalibrationPage(QWidget):
             QMessageBox.warning(self, "Camera", f"Could not read from camera {dev}.")
             return
         kw = self.settings.camera_kwargs(role)
+        self.orientation = {"rotation": kw["rotation"], "mirror": kw["mirror"]}
         self.set_image(orient(frame, kw["rotation"], kw["mirror"]))
 
     def _load_file(self) -> None:
@@ -163,6 +165,7 @@ class CalibrationPage(QWidget):
         role = Path(path).stem if not path.lower().endswith((".jpg", ".jpeg", ".png")) else self.camera.currentText().strip()
         self.camera.setEditText(role)
         kwargs = self.settings.camera_kwargs(role)
+        self.orientation = {"rotation": kwargs["rotation"], "mirror": kwargs["mirror"]}
         image = orient(image, kwargs["rotation"], kwargs["mirror"])
         self.set_image(image)
 
@@ -199,12 +202,11 @@ class CalibrationPage(QWidget):
     def _save(self) -> None:
         try:
             role = self.camera.currentText().strip()
-            kw = self.settings.camera_kwargs(role)
             cal = calibrate_rectangle(role, self.points, self.width.value(), self.depth.value())
             cal.mapper.width = int(self.image.shape[1])
             cal.mapper.height = int(self.image.shape[0])
-            cal.mapper.rotation = 0
-            cal.mapper.mirror = False
+            cal.mapper.rotation = self.orientation["rotation"]
+            cal.mapper.mirror = self.orientation["mirror"]
         except ValueError as exc:
             QMessageBox.warning(self, "Calibration", str(exc))
             return
