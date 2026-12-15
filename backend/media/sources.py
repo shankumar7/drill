@@ -101,6 +101,9 @@ class LiveCameraSource:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self.dropped = 0
+        self.consecutive_failures = 0
+        self.failure_threshold = 10
+        self._offline = False
         self._thread = threading.Thread(target=self._loop, name=f"camera-{view}", daemon=True)
         self._thread.start()
 
@@ -115,8 +118,14 @@ class LiveCameraSource:
                 continue
             stamp = time.monotonic() - self.clock_start
             if not ok:
+                with self._lock:
+                    self.consecutive_failures += 1
+                    self._offline = self.consecutive_failures >= self.failure_threshold
                 time.sleep(0.05)
                 continue
+            with self._lock:
+                self.consecutive_failures = 0
+                self._offline = False
             image = orient(image, self.rotation, self.mirror)
             with self._lock:
                 if self._latest is not None:
@@ -134,7 +143,22 @@ class LiveCameraSource:
             frame, self._latest = self._latest, None
         return frame
 
+    @property
+    def online(self) -> bool:
+        with self._lock:
+            return not self._offline
+
+    @property
+    def health(self) -> str:
+        with self._lock:
+            if self._offline:
+                return "offline"
+            if self.consecutive_failures:
+                return "unstable"
+            return "online"
+
     def close(self) -> None:
         self._stop.set()
-        self._thread.join(timeout=1.0)
-        self._cap.release()
+        self._thread.join(timeout=5.0)
+        if not self._thread.is_alive():
+            self._cap.release()

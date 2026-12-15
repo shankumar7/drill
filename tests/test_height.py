@@ -30,7 +30,7 @@ def camera(azimuth: float, distance: float = 450.0, height: float = 105.0):
 def mapper_for(project) -> GroundPlaneMapper:
     square = np.array([[-100, -100], [100, -100], [100, 100], [-100, 100]], float)
     clicks = project(np.column_stack([square, np.zeros(4)]))
-    return GroundPlaneMapper(cv2.findHomography(clicks, square)[0])
+    return GroundPlaneMapper(cv2.findHomography(clicks, square)[0], width=W, height=H)
 
 
 def standing(project, x: float, y: float, tall: float) -> Pose:
@@ -70,6 +70,17 @@ def test_two_cameras_agree_on_the_height_and_ignore_a_bent_knee():
     before = len(ruler.samples["front"])
     ruler.add("front", crouched, (H, W, 3))
     assert len(ruler.samples["front"]) == before
+
+
+def test_calibration_persists_and_rejects_geometry_changes(tmp_path):
+    project = camera(0.0)
+    mapper = mapper_for(project)
+    mapper.width, mapper.height = W, H
+    mapper.save(tmp_path / "front.yaml")
+    loaded = GroundPlaneMapper.load(tmp_path / "front.yaml")
+    assert loaded.width == W and loaded.height == H
+    assert loaded.matches_geometry((H, W, 3))
+    assert not loaded.matches_geometry((720, 960, 3))
 
 
 def test_placement_plan_distances():

@@ -160,7 +160,10 @@ class CalibrationPage(QWidget):
         if image is None:
             QMessageBox.warning(self, "Load", "Could not read that file.")
             return
-        self.camera.setEditText(Path(path).stem if not path.lower().endswith((".jpg", ".jpeg", ".png")) else self.camera.currentText())
+        role = Path(path).stem if not path.lower().endswith((".jpg", ".jpeg", ".png")) else self.camera.currentText().strip()
+        self.camera.setEditText(role)
+        kwargs = self.settings.camera_kwargs(role)
+        image = orient(image, kwargs["rotation"], kwargs["mirror"])
         self.set_image(image)
 
     def _clicked(self, x: float, y: float) -> None:
@@ -195,7 +198,13 @@ class CalibrationPage(QWidget):
 
     def _save(self) -> None:
         try:
-            cal = calibrate_rectangle(self.camera.currentText().strip(), self.points, self.width.value(), self.depth.value())
+            role = self.camera.currentText().strip()
+            kw = self.settings.camera_kwargs(role)
+            cal = calibrate_rectangle(role, self.points, self.width.value(), self.depth.value())
+            cal.mapper.width = int(self.image.shape[1])
+            cal.mapper.height = int(self.image.shape[0])
+            cal.mapper.rotation = 0
+            cal.mapper.mirror = False
         except ValueError as exc:
             QMessageBox.warning(self, "Calibration", str(exc))
             return

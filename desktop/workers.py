@@ -289,7 +289,10 @@ class LiveWorker(QThread):
                     self.frames.emit(outbox)
                     outbox = {}
                 if lock is not None and now_status_due(self):
+                    offline = [view for view, src in sources.items() if not src.online]
                     text = f"Live: {', '.join(sources)} · {lock.status()}"
+                    if offline:
+                        text += " · CAMERA OFFLINE: " + ", ".join(offline)
                     measured = ruler.height_cm()
                     if measured is not None:
                         text += f" · height {measured:.0f} cm ({len(ruler.per_camera())} camera(s))"
@@ -299,6 +302,10 @@ class LiveWorker(QThread):
                 now = time.monotonic() - start
                 while history and history[0].t < now - self.WINDOW_S:
                     history.popleft()
+                offline = [view for view, src in sources.items() if not src.online]
+                if offline:
+                    offline_set = set(offline)
+                    history = deque(o for o in history if o.view not in offline_set)
                 if pending is not None and pending.done():
                     try:
                         self.result.emit(pending.result())

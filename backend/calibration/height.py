@@ -104,6 +104,8 @@ class HeightEstimator:
 
     def add(self, view: str, pose: Pose, shape: tuple[int, ...]) -> None:
         mapper = self.mappers.get(view)
+        if mapper is not None and not mapper.matches_geometry(shape):
+            return
         points = head_and_feet(pose, shape) if mapper is not None else None
         if points is None:
             return

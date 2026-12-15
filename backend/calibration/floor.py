@@ -41,7 +41,8 @@ class Calibration:
         return path
 
 
-def calibrate(camera: str, image_points, floor_points) -> Calibration:
+def calibrate(camera: str, image_points, floor_points, width: int | None = None, height: int | None = None,
+              rotation: int = 0, mirror: bool = False) -> Calibration:
     image_points = np.asarray(image_points, dtype=float)
     floor_points = np.asarray(floor_points, dtype=float)
     if len(image_points) < 4 or len(image_points) != len(floor_points):
@@ -51,6 +52,8 @@ def calibrate(camera: str, image_points, floor_points) -> Calibration:
     if area < 100:
         raise ValueError("The clicked points are too close together or in a line")
     mapper = GroundPlaneMapper.estimate(image_points, floor_points)
+    mapper.width, mapper.height = width, height
+    mapper.rotation, mapper.mirror = rotation, mirror
     error = float(np.max(np.linalg.norm(mapper.transform_points(image_points) - floor_points, axis=1)))
     return Calibration(camera, mapper, error)
 

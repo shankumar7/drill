@@ -63,7 +63,7 @@ class _View:
 class TargetLock:
     def __init__(self, faces: FaceEngine | None = None, floors: dict | None = None) -> None:
         self.faces = faces if faces is not None and faces.available else None
-        self._mutex = threading.Lock()
+        self._mutex = threading.RLock()
         self.face_gallery: list[np.ndarray] = []
         self.body_gallery: list[dict] = []
         self.enrolled = False
@@ -203,58 +203,59 @@ class TargetLock:
 
     def select(self, view: str, image: np.ndarray, poses: list[Pose], t: float) -> Pose | None:
         """The target among ``poses`` seen by camera ``view`` at time ``t``, or None."""
-        st = self._state(view)
-        cands = _dedupe(poses)
-        if st.last_bbox is not None and t - st.last_t >= REACQUIRE_GAP_S:
-            st.last_bbox, st.mode = None, "searching"
-            st.anchor_t, st.fix = -1e9, None
-        if not cands:
-            return None
-        tracked = None
-        if st.last_bbox is not None and t - st.last_t < REACQUIRE_GAP_S:
-            best = min(cands, key=lambda p: _match_cost(st.last_bbox, p))
-            if _match_cost(st.last_bbox, best) < 1.0:
-                tracked = best
-        if not self.enrolled:
-            chosen = self._auto_enrol(view, image, cands, tracked, st, t)
-            if chosen is not None:
-                self._report_position(view, st, chosen, t)
-            return chosen
-        expected = self._expected_xy(view, t)
-        if expected is not None and t - st.face_t >= VERIFY_S:  # a face seen here just now outranks position
-            pose, settled = self._by_floor(view, cands, expected)
-            if pose is not None:
-                st.last_bbox, st.last_t, st.verified_t, st.mode = pose.bbox.copy(), t, t, "floor"
-                if len(cands) == 1 and t - st.learned_t > 0.5:
-                    st.learned_t = t  # position is sure: learn his shape from this angle
-                    self._learn(view, None, body.signature(pose))
-                return pose
-            if settled:
+        with self._mutex:
+            st = self._state(view)
+            cands = _dedupe(poses)
+            if st.last_bbox is not None and t - st.last_t >= REACQUIRE_GAP_S:
                 st.last_bbox, st.mode = None, "searching"
+                st.anchor_t, st.fix = -1e9, None
+            if not cands:
                 return None
-        if tracked is not None:
-            if t - st.verified_t >= VERIFY_S:
-                verdict = self._verify(view, image, tracked, st, t)
-                if verdict is False:
-                    tracked, st.last_bbox, st.mode = None, None, "searching"
-                    st.anchor_t, st.fix = -1e9, None
+            tracked = None
+            if st.last_bbox is not None and t - st.last_t < REACQUIRE_GAP_S:
+                best = min(cands, key=lambda p: _match_cost(st.last_bbox, p))
+                if _match_cost(st.last_bbox, best) < 1.0:
+                    tracked = best
+            if not self.enrolled:
+                chosen = self._auto_enrol(view, image, cands, tracked, st, t)
+                if chosen is not None:
+                    self._report_position(view, st, chosen, t)
+                return chosen
+            expected = self._expected_xy(view, t)
+            if expected is not None and t - st.face_t >= VERIFY_S:
+                pose, settled = self._by_floor(view, cands, expected)
+                if pose is not None:
+                    st.last_bbox, st.last_t, st.verified_t, st.mode = pose.bbox.copy(), t, t, "floor"
+                    if len(cands) == 1 and t - st.learned_t > 0.5:
+                        st.learned_t = t
+                        self._learn(view, None, body.signature(pose))
+                    return pose
+                if settled:
+                    st.last_bbox, st.mode = None, "searching"
+                    return None
             if tracked is not None:
-                st.last_bbox, st.last_t = tracked.bbox.copy(), t
-                sure = t - st.face_t < LEARN_AFTER_FACE_S or self._backed(view, t)
-                if len(cands) == 1 and sure and t - st.learned_t > 0.5:
-                    st.learned_t = t  # e.g. he turns his back: keep learning his shape from this camera
-                    self._learn(view, None, body.signature(tracked))
-                if st.mode == "floor":
-                    st.mode = "position"
-                self._report_position(view, st, tracked, t)
-                return tracked
-        if t < st.next_search:
-            return None
-        st.next_search = t + SEARCH_EVERY_S
-        pose = self._reacquire(view, image, cands, st, t)
-        if pose is not None:
-            self._report_position(view, st, pose, t)
-        return pose
+                if t - st.verified_t >= VERIFY_S:
+                    verdict = self._verify(view, image, tracked, st, t)
+                    if verdict is False:
+                        tracked, st.last_bbox, st.mode = None, None, "searching"
+                        st.anchor_t, st.fix = -1e9, None
+                if tracked is not None:
+                    st.last_bbox, st.last_t = tracked.bbox.copy(), t
+                    sure = t - st.face_t < LEARN_AFTER_FACE_S or self._backed(view, t)
+                    if len(cands) == 1 and sure and t - st.learned_t > 0.5:
+                        st.learned_t = t
+                        self._learn(view, None, body.signature(tracked))
+                    if st.mode == "floor":
+                        st.mode = "position"
+                    self._report_position(view, st, tracked, t)
+                    return tracked
+            if t < st.next_search:
+                return None
+            st.next_search = t + SEARCH_EVERY_S
+            pose = self._reacquire(view, image, cands, st, t)
+            if pose is not None:
+                self._report_position(view, st, pose, t)
+            return pose
 
     def _verify(self, view: str, image: np.ndarray, pose: Pose, st: _View, t: float) -> bool | None:
         sim, emb = self._face_sim(pose, image)

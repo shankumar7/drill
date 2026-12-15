@@ -6,8 +6,19 @@ import yaml
 
 
 class GroundPlaneMapper:
-    def __init__(self, homography: np.ndarray | None = None) -> None:
+    def __init__(
+        self,
+        homography: np.ndarray | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        rotation: int = 0,
+        mirror: bool = False,
+    ) -> None:
         self.homography = homography
+        self.width = width
+        self.height = height
+        self.rotation = rotation
+        self.mirror = mirror
 
     @property
     def is_ready(self) -> bool:
@@ -21,7 +32,13 @@ class GroundPlaneMapper:
         with file_path.open("r", encoding="utf-8") as handle:
             data = yaml.safe_load(handle) or {}
         matrix = np.asarray(data["homography"], dtype=float) if "homography" in data else None
-        return cls(matrix)
+        return cls(
+            matrix,
+            width=data.get("width"),
+            height=data.get("height"),
+            rotation=int(data.get("rotation", 0)),
+            mirror=bool(data.get("mirror", False)),
+        )
 
     @staticmethod
     def estimate(image_points: np.ndarray, floor_points: np.ndarray) -> "GroundPlaneMapper":
@@ -36,7 +53,20 @@ class GroundPlaneMapper:
         file_path = Path(path)
         file_path.parent.mkdir(parents=True, exist_ok=True)
         with file_path.open("w", encoding="utf-8") as handle:
-            yaml.safe_dump({"homography": self.homography.tolist()}, handle)
+            data = {
+                "homography": self.homography.tolist(),
+                "width": self.width,
+                "height": self.height,
+                "rotation": self.rotation,
+                "mirror": self.mirror,
+            }
+            yaml.safe_dump(data, handle)
+
+    def matches_geometry(self, shape: tuple[int, ...], rotation: int = 0, mirror: bool = False) -> bool:
+        if self.width is None or self.height is None:
+            return True
+        height, width = shape[:2]
+        return (width, height) == (self.width, self.height) and rotation == self.rotation and mirror == self.mirror
 
     def transform_points(self, points: np.ndarray) -> np.ndarray:
         if self.homography is None:
