@@ -278,6 +278,16 @@ class LiveWorker(QThread):
                     return found, None
                 return found, lock.select(view, frame.image, found, frame.timestamp)
 
+            faults: dict[str, float] = {}
+
+            def fault(what: str, view: str = "") -> None:
+                """One bad frame or a dead scoring process must not end the session: log it (at
+                most every 10 s per source) and carry on."""
+                key = f"{what}:{view}"
+                if time.monotonic() - faults.get(key, -99.0) > 10.0:
+                    faults[key] = time.monotonic()
+                    logging.getLogger(__name__).exception("Live mode: %s failed (%s); carrying on", what, view or "all")
+
             running: dict[str, tuple] = {}  # view -> (frame, future): each camera goes at its own pace
             outbox: dict[str, tuple] = {}  # newest result per camera, waiting for the window
             seen_sizes: dict[str, tuple] = {}  # view -> (picture shape, calibration)
@@ -301,7 +311,12 @@ class LiveWorker(QThread):
                 done = [view for view, (_, future) in running.items() if future.done()]
                 for view in done:
                     frame, future = running.pop(view)
-                    found, chosen = future.result()
+                    try:
+                        found, chosen = future.result()
+                    except Exception:  # noqa: BLE001 - this frame counts as "nobody seen"
+                        fault("pose", view)
+                        found, chosen = [], None
+                        runners[view] = make(every, detector) if make else runners[view]  # fresh box tracking
                     if view in floors:
                         seen_sizes[view] = (frame.image.shape, floors[view])
                     seen = last_box.get(view)
@@ -355,12 +370,20 @@ class LiveWorker(QThread):
                         value = pending.result()
                         if judged == self._generation:  # not asked for under an earlier drill or cadet
                             self.result.emit(value)
+                    except Exception:  # noqa: BLE001 - e.g. the scoring process died
+                        fault("scoring")
                     finally:
                         pending = None
                 if pending is None and now - last_eval >= self.EVAL_EVERY_S and history:
                     last_eval = now
                     judged = self._generation
-                    pending = judge.submit(judge_window, list(history), self.position, self.height_cm, self.settings.paces_per_min)
+                    args = (list(history), self.position, self.height_cm, self.settings.paces_per_min)
+                    try:
+                        pending = judge.submit(judge_window, *args)
+                    except Exception:  # noqa: BLE001 - the scoring process died: start another
+                        fault("scoring")
+                        judge.shutdown(wait=False, cancel_futures=True)
+                        judge = ProcessPoolExecutor(max_workers=1)
         except Exception as exc:
             traceback.print_exc()
             logging.getLogger(__name__).exception("Live mode stopped with an error")
