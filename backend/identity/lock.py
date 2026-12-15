@@ -67,6 +67,8 @@ class TargetLock:
         self.signal_view = signal_view
         self.signal = HandSignal() if signal_view else None
         self._signalled = False
+        self._refused = False  # the last signal came from someone who is not the selected cadet
+        self._photo: np.ndarray | None = None  # the selected cadet's face, kept across re-locks
         self.faces = faces if faces is not None and faces.available else None
         self._mutex = threading.RLock()
         self.face_gallery: list[np.ndarray] = []
@@ -122,9 +124,10 @@ class TargetLock:
             self.enrolled = False
             self._enrol_view, self._enrol_samples = None, 0
             self.views = {}
-            self._signalled = False
+            self._signalled = self._refused = False
             if self.signal is not None:
                 self.signal = HandSignal()
+                self.face_gallery = [] if self._photo is None else [self._photo]
 
     def enrol_from_photo(self, image_bgr: np.ndarray) -> bool:
         """Learn the target's face from a portrait (e.g. the cadet's registration photo)."""
@@ -134,6 +137,7 @@ class TargetLock:
         if found is None:
             return False
         with self._mutex:
+            self._photo = found[0]
             self.face_gallery = [found[0]]
             self.enrolled = self.signal is None  # with the hand signal, he still has to give it
         return True
@@ -143,6 +147,8 @@ class TargetLock:
             if self.signal is not None and not self._signalled:
                 if self.signal.started:
                     return "good - now raise the OTHER hand"
+                if self._refused:
+                    return "that signal was not from the selected cadet - cadet, raise one hand, then the other"
                 return "cadet: raise one hand above your head, then the other"
             return "waiting for the cadet"
         modes = [v.mode for v in list(self.views.values())]
@@ -233,6 +239,10 @@ class TargetLock:
             if not self.enrolled and self.signal is not None and not self._signalled:
                 if view != self.signal_view or (signaller := self.signal.update(cands, t)) is None:
                     return None  # nobody is followed or scored until someone gives the signal
+                sim = self._face_sim(signaller, image)[0] if self._photo is not None else None
+                self._refused = sim is not None and sim < FACE_KEEP  # no visible face: accept the signal
+                if self._refused:
+                    return None
                 self._signalled, self._enrol_view = True, view
                 st.last_bbox, st.last_t = signaller.bbox.copy(), t
                 tracked = signaller
@@ -354,6 +364,7 @@ class TargetLock:
             with self._mutex:
                 self._signalled, self._enrol_view, self._enrol_samples = False, None, 0
                 self.body_gallery = []
+                self.face_gallery = [] if self._photo is None else [self._photo]
             st.last_bbox, st.mode = None, "searching"
             return None
         if pose is None:

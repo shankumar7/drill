@@ -193,3 +193,24 @@ def test_hand_signal_copes_with_people_listed_in_any_order():
     for i in range(6):
         assert signal.update(people[::-1] if i % 2 else people, i * 0.1) is None
     assert len(signal.people) == 3
+
+
+def test_signal_from_someone_other_than_the_selected_cadet_is_refused(monkeypatch):
+    lock = TargetLock(signal_view="front")
+    lock._photo = np.ones(4)  # a cadet with a registered photo is selected
+    face = {"match": 0.1}
+    monkeypatch.setattr(lock, "_face_sim", lambda pose, image: (face["match"], None))
+    t = 0.0
+
+    def signal():
+        nonlocal t
+        out = []
+        for hand in [None] * 5 + ["right"] * 10 + [None] * 3 + ["left"] * 10:
+            out.append(lock.select("front", IMG, [signalling(200, hand, **TARGET)], t))
+            t += 0.1
+        return out
+
+    assert not any(signal())  # an instructor demonstrating the signal is not scored as the cadet
+    assert "not from the selected cadet" in lock.status()
+    face["match"] = 0.7
+    assert any(signal())
