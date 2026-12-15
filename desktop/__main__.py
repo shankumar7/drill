@@ -28,7 +28,7 @@ def main() -> int:
     app.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "app.ico")))
     from desktop.settings import Settings
     from desktop.startup import SplashScreen
-    from backend.store.db import Store
+    from backend.store.db import open_store
 
     splash = SplashScreen()
     splash.show()
@@ -36,11 +36,16 @@ def main() -> int:
     settings = Settings.load()
     splash.set_progress(5, "Opening database…")
     try:
-        store = Store(data_dir() / "drill.db")
-    except Exception as exc:  # noqa: BLE001
+        store, warning = open_store(data_dir() / "drill.db")
+        if warning:
+            logging.getLogger("drilleval").error(warning)
+            splash.add_warning(warning)
+    except Exception as exc:  # noqa: BLE001 - e.g. the disk is read-only: run with a throwaway database
         logging.getLogger("drilleval").exception("Database failed to open")
-        splash.add_warning(f"Database error: {exc}")
-        store = None
+        splash.add_warning(f"Database error: {exc}. Results will not be saved this session.")
+        from backend.store.db import Store
+
+        store = Store(":memory:")
     holder: dict = {}
 
     def open_main(result) -> None:

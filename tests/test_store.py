@@ -73,3 +73,31 @@ def test_old_database_gets_verdict_column(tmp_path):
     old.close()
     store = Store(path)
     assert store.results()[0]["verdict"] == "PASS"
+
+
+def test_damaged_database_is_set_aside_and_a_new_one_started(tmp_path):
+    from backend.store.db import open_store
+
+    path = tmp_path / "drill.db"
+    path.write_bytes(b"this is not a database" * 100)
+    store, warning = open_store(path)
+    assert warning and "damaged" in warning
+    assert store.cadets() == []
+    assert list(tmp_path.glob("drill.damaged-*.db"))  # the old file is kept, not deleted
+    store.close()
+
+
+def test_healthy_database_gets_a_daily_backup_and_keeps_its_data(tmp_path):
+    from backend.store.db import Store, open_store
+
+    path = tmp_path / "drill.db"
+    first = Store(path)
+    first.add_cadet("A Cadet", height_cm=170)
+    first.close()
+    store, warning = open_store(path, keep_backups=2)
+    assert warning is None and [c.name for c in store.cadets()] == ["A Cadet"]
+    (backup,) = list((tmp_path / "backups").glob("drill-*.db"))
+    copy = Store(backup)
+    assert [c.name for c in copy.cadets()] == ["A Cadet"]
+    copy.close()
+    store.close()

@@ -313,7 +313,10 @@ class CadetsPage(QWidget):
         cadet = self.store.cadet(cid)
         if QMessageBox.question(self, "Delete cadet", f"Delete {cadet.name} and their photos? Their past results stay in History.") == QMessageBox.StandardButton.Yes:
             self.store.delete_cadet(cid)
-            delete_photos(data_dir(), cid)
+            try:
+                delete_photos(data_dir(), cid)
+            except OSError as exc:  # the cadet is gone; leftover files are not worth stopping for
+                QMessageBox.warning(self, "Photos", f"{cadet.name} was deleted, but the photo folder could not be removed:\n{exc}")
             self.refresh()
             self.changed.emit()
 

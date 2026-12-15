@@ -201,3 +201,24 @@ def test_leaving_the_record_page_releases_idle_cameras_but_not_a_recording(app, 
         assert recorder.closed is not recording
     page.recorder = None
     page.store.close()
+
+
+def test_settings_survive_wrong_types_and_a_corrupt_file(app, tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setenv("DRILLEVAL_HOME", str(tmp_path))
+    from desktop.settings import Settings
+
+    (tmp_path / "settings.json").write_text(json.dumps({"cameras": None, "pass_mark": 90, "record_fps": "fast", "instructor": "Ustad"}))
+    s = Settings.load()
+    assert s.instructor == "Ustad" and s.pass_mark == 90.0 and s.record_fps == 30
+    assert set(s.cameras) <= {"front", "side"}
+    (tmp_path / "settings.json").write_text("{ not json")
+    assert Settings.load().pass_mark == 80.0
+    assert (tmp_path / "settings.bad").read_text() == "{ not json"
+
+
+def test_history_shows_a_position_this_version_does_not_know(app, tmp_path):
+    from desktop.pages.history import _title
+
+    assert _title("savdhan") != "savdhan" and _title("from_the_future") == "from_the_future"

@@ -59,6 +59,54 @@ class Cadet:
     photo: bytes | None = None
 
 
+def snapshot(source: str | Path, target: str | Path) -> None:
+    """A consistent copy of a database, safe while the app has it open (SQLite's backup API)."""
+    src = sqlite3.connect(source)
+    try:
+        dst = sqlite3.connect(target)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+
+
+def open_store(path: str | Path, keep_backups: int = 7) -> tuple["Store", str | None]:
+    """Open the database; never fail to start because of it.
+
+    A damaged file is moved aside (never deleted) and a fresh database is started; the warning says
+    where the old one is. A healthy database is copied to ``backups/`` once a day, keeping the last few.
+    Returns (store, warning or None)."""
+    path = Path(path)
+    warning = None
+    if path.exists():
+        try:
+            check = sqlite3.connect(path)
+            try:
+                ok = check.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+            finally:
+                check.close()
+        except sqlite3.DatabaseError:
+            ok = False
+        if not ok:
+            aside = path.with_name(f"{path.stem}.damaged-{datetime.now():%Y%m%d-%H%M%S}{path.suffix}")
+            path.replace(aside)
+            warning = f"The database was damaged. It was kept as {aside.name} and a new one started; restore from backups\\ if needed."
+        else:
+            folder = path.parent / "backups"
+            copy = folder / f"{path.stem}-{datetime.now():%Y%m%d}{path.suffix}"
+            try:
+                if not copy.exists():
+                    folder.mkdir(exist_ok=True)
+                    snapshot(path, copy)
+                    for old in sorted(folder.glob(f"{path.stem}-*{path.suffix}"))[:-keep_backups]:
+                        old.unlink()
+            except (OSError, sqlite3.Error):
+                pass  # a missing backup must not stop the app
+    return Store(path), warning
+
+
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 

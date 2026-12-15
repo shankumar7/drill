@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -556,9 +557,13 @@ class EvaluatePage(QWidget):
                                     "Choose the cadet before starting live, so the lock and height used for scoring are theirs.")
             return
         source = f"take: {self.take_dir.parent.name}/{self.take_dir.name}" if self.source_box.currentIndex() == 0 else "live"
-        session = self.store.start_session(source, instructor=self.settings.instructor or None)
         coaching = self.coaching.as_text() if self.coaching is not None else None
-        self.store.save_result(session, cid, self.result, coaching=coaching)
+        try:
+            session = self.store.start_session(source, instructor=self.settings.instructor or None)
+            self.store.save_result(session, cid, self.result, coaching=coaching)
+        except sqlite3.Error as exc:  # e.g. the cadet was deleted meanwhile, or the disk is full
+            QMessageBox.warning(self, "Not saved", f"The result could not be saved:\n{exc}")
+            return
         self.progress_label.setText(f"Saved to {self.cadet_box.currentText()}'s record.")
         self.saved.emit()
 

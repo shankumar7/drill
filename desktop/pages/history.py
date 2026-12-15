@@ -31,6 +31,13 @@ from desktop.theme import STATUS_COLOURS, VERDICT_COLOURS
 from desktop.widgets import RuleTable
 
 
+def _title(position: str) -> str:
+    try:
+        return POSITION_TITLES.get(Position(position), position)
+    except ValueError:  # a position this version does not know: show it as stored
+        return str(position)
+
+
 class HistoryPage(QWidget):
     def __init__(self, store: Store) -> None:
         super().__init__()
@@ -91,7 +98,7 @@ class HistoryPage(QWidget):
             cells = [
                 r["created_at"].replace("T", " "),
                 r["cadet_name"] or "(deleted)",
-                POSITION_TITLES.get(Position(r["position"]), r["position"]),
+                _title(r["position"]),
                 "–" if r["score"] is None else f"{r['score']:.0f}",
                 r["verdict"],
                 r["source"] or "",

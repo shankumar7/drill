@@ -81,10 +81,26 @@ class Settings:
             return cls()
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+            if not isinstance(raw, dict):
+                raise ValueError("settings are not an object")
+        except (OSError, ValueError):
+            try:
+                shutil.copy2(path, path.with_suffix(".bad"))  # keep what was there; defaults are used meanwhile
+            except OSError:
+                pass
             return cls()
+        defaults = cls()
         known = {f.name for f in fields(cls)}
-        settings = cls(**{k: v for k, v in raw.items() if k in known})
+        clean = {}
+        for key, value in raw.items():
+            if key not in known:
+                continue
+            want = type(getattr(defaults, key))
+            if want is float and isinstance(value, int) and not isinstance(value, bool):
+                value = float(value)
+            if isinstance(value, want):  # a value of the wrong type falls back to its default
+                clean[key] = value
+        settings = cls(**clean)
         # cameras saved under a role that is no longer used (back, corner) are not opened
         settings.cameras = {role: dev for role, dev in settings.cameras.items() if role in ROLES}
         settings.apply()

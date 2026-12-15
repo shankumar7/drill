@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import tempfile
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from backend.drill.march import PACE_RATES
+from backend.store.db import snapshot
 from desktop.settings import PROJECT_DIR, Settings, data_dir
 
 RESOLUTIONS = ("1280x720", "1920x1080", "640x480")
@@ -455,8 +457,15 @@ class SettingsPage(QWidget):
             with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
                 for f in base.rglob("*"):
                     rel = f.relative_to(base)
-                    if f.is_file() and rel.parts[0] not in skip:
+                    if f.is_file() and rel.parts[0] not in skip and not f.name.startswith("drill.db"):
                         zf.write(f, rel)
+                        count += 1
+                db = base / "drill.db"
+                if db.exists():  # a consistent copy: the live file may be mid-write
+                    with tempfile.TemporaryDirectory() as tmp:
+                        copy = Path(tmp) / "drill.db"
+                        snapshot(db, copy)
+                        zf.write(copy, "drill.db")
                         count += 1
         except OSError as exc:
             QMessageBox.critical(self, "Backup", f"Backup failed:\n{exc}")
