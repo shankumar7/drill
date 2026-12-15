@@ -9,6 +9,10 @@ A desktop application that evaluates **foot drill** against the drill précis (*
 
 ---
 
+## Architecture diagram
+
+[![Architecture diagram for shankumar7/drill](https://gitdiagram.com/shankumar7/drill/diagram.png)](https://gitdiagram.com/shankumar7/drill)
+
 ## Contents
 
 1. [Quick start](#quick-start-windows-evaluation-pc)
