@@ -34,7 +34,7 @@ from desktop.settings import Settings
 from desktop.widgets import CameraTile, CoachPanel, RuleTable, ScoreBadge, coaching_html, rule_rows
 from desktop.workers import CoachWorker, LiveWorker, TakeWorker
 
-VIEWS = ("front", "side", "back", "corner")
+VIEWS = ("front", "side")
 
 
 class EvaluatePage(QWidget):
@@ -386,6 +386,8 @@ class EvaluatePage(QWidget):
         in_hold = self.result is not None and self.result.hold.start <= self.t <= self.result.hold.end
         self.last_frames = {}
         for view, src in self.sources.items():
+            if view not in self.tiles:  # the back view of an older take is evaluated but not shown
+                continue
             frame = src.frame_at(self.t)
             if frame is None:
                 self.tiles[view].clear_frame(f"{view.capitalize()} camera\n(not recording at {self.t:.1f} s)")
@@ -460,7 +462,7 @@ class EvaluatePage(QWidget):
         if self.live is not None:
             self.live.stop()
             self.live.wait(2000)
-            retire(self.live)  # closing 3 cameras can take longer than 2 s
+            retire(self.live)  # closing the cameras can take longer than 2 s
             self.live = None
             self.run_btn.setText("Start live")
             self.progress_label.setText("Live stopped")

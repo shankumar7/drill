@@ -8,6 +8,8 @@ import shutil
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from backend.media.cameras import ROLES
+
 APP_NAME = "DrillEval"
 
 
@@ -38,7 +40,7 @@ class Settings:
     device: str = "auto"  # auto | cuda | cpu
     default_height_cm: float = 172.0
     # Live cameras: view name -> device index ("0") or stream URL ("rtsp://...").
-    cameras: dict[str, str] = field(default_factory=lambda: {"front": "0", "side": "", "back": "", "corner": ""})
+    cameras: dict[str, str] = field(default_factory=lambda: {"front": "0", "side": ""})
     paces_per_min: float = 120.0  # quick-march standard (précis LO 1.1.4 para 3)
     # Per role: clockwise rotation (0/90/180/270) and mirroring of that camera's image.
     camera_rotation: dict[str, int] = field(default_factory=dict)
@@ -82,6 +84,8 @@ class Settings:
             return cls()
         known = {f.name for f in fields(cls)}
         settings = cls(**{k: v for k, v in raw.items() if k in known})
+        # cameras saved under a role that is no longer used (back, corner) are not opened
+        settings.cameras = {role: dev for role, dev in settings.cameras.items() if role in ROLES}
         settings.apply()
         return settings
 

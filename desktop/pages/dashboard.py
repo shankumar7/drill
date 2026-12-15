@@ -86,7 +86,7 @@ class DashboardPage(QWidget):
         text.addWidget(org)
         title = QLabel("Military Drill Evaluation")
         title.setStyleSheet("color: white; font-size: 20pt; font-weight: 700;")
-        sub = QLabel("Automatic, précis-based assessment of foot drill for individual cadets and whole squads")
+        sub = QLabel("Automatic, précis-based assessment of foot drill for individual cadets, with a front and a side camera")
         sub.setStyleSheet("color: #e8e1cf; font-size: 10.5pt;")
         self.greeting = QLabel("")
         self.greeting.setStyleSheet("color: #cfd6bf; font-size: 9.5pt;")
@@ -100,7 +100,7 @@ class DashboardPage(QWidget):
             sdd.setPixmap(QPixmap(str(SDD_LOGO)).scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
             h.addWidget(sdd)
         actions = QVBoxLayout()
-        for label, page, primary in (("Evaluate a cadet", "evaluate", True), ("Squad mode", "squad", False), ("Set up cameras", "cameras", False)):
+        for label, page, primary in (("Evaluate a cadet", "evaluate", True), ("Set up cameras", "cameras", False)):
             b = QPushButton(label)
             b.setObjectName("HeroPrimary" if primary else "HeroButton")
             b.clicked.connect(lambda _=False, p=page: self.navigate.emit(p))
@@ -200,7 +200,7 @@ class DashboardPage(QWidget):
             f"<b>Processor:</b> <span style='color:{ok if gpu else warn}'>{gpu or 'CPU only (slower; standing positions)'}</span>",
             f"<b>Pose model:</b> {model}",
             f"<b>Cameras assigned:</b> <span style='color:{ok if assigned else warn}'>{', '.join(assigned) or 'none (Cameras page)'}</span>",
-            f"<b>Floor-calibrated:</b> <span style='color:{ok if calibrated else warn}'>{', '.join(calibrated) or 'none (needed for squad mode)'}</span>",
+            f"<b>Floor-calibrated:</b> <span style='color:{ok if calibrated else warn}'>{', '.join(calibrated) or 'none (needed for height measurement)'}</span>",
             f"<b>Quick-march standard:</b> {self.settings.paces_per_min:g} paces/min",
             f"<b>Data folder:</b> <span style='color:{MUTED}'>{data_dir()}</span>",
         ]

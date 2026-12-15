@@ -52,8 +52,8 @@ def test_camera_position_and_height_are_recovered(azimuth):
     assert geometry.height_of(head, foot) == pytest.approx(176, abs=0.5)
 
 
-def test_four_cameras_agree_on_the_height_and_ignore_a_bent_knee():
-    views = {"front": 0.0, "side": np.pi / 2, "back": np.pi, "corner": np.pi / 4}
+def test_two_cameras_agree_on_the_height_and_ignore_a_bent_knee():
+    views = {"front": 0.0, "side": np.pi / 2}
     projectors = {name: camera(a) for name, a in views.items()}
     ruler = HeightEstimator({n: mapper_for(p) for n, p in projectors.items()}, HFOV)
     rng = np.random.default_rng(0)
@@ -62,7 +62,7 @@ def test_four_cameras_agree_on_the_height_and_ignore_a_bent_knee():
             pose = standing(project, 10, 20, 172.0)
             pose.keypoints[:, :2] += rng.normal(0, 2, (len(HALPE26), 2)) * (pose.keypoints[:, 2:] > 0)
             ruler.add(name, pose, (H, W, 3))
-    assert len(ruler.per_camera()) == 4
+    assert len(ruler.per_camera()) == 2
     assert ruler.height_cm() == pytest.approx(172, abs=1.5)
 
     crouched = standing(projectors["front"], 0, 0, 172.0)
@@ -78,4 +78,5 @@ def test_placement_plan_distances():
     p = plan()
     assert p["need_distance"] == pytest.approx(430, abs=1) and p["distance"] >= p["need_distance"]
     assert p["tapes"]["front"]["FR"] == pytest.approx(364.0, abs=0.1)
-    assert p["tapes"]["corner"]["FL"] == pytest.approx(308.6, abs=0.1)
+    assert p["tapes"]["side"]["RR"] == pytest.approx(364.0, abs=0.1)
+    assert list(p["cameras"]) == ["front", "side"]

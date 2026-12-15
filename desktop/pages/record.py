@@ -73,7 +73,7 @@ class RecordPage(QWidget):
         root.addWidget(title)
         hint = QLabel(
             "Records every camera assigned on the Cameras page at the same time, in sync, into a dataset folder "
-            "(Dataset\\<Drill>\\take_N\\front.mp4, side.mp4, back.mp4, corner.mp4 + take.json). Existing takes are never overwritten."
+            "(Dataset\\<Drill>\\take_N\\front.mp4, side.mp4 + take.json). Existing takes are never overwritten."
         )
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
@@ -85,7 +85,7 @@ class RecordPage(QWidget):
         self.drill.addItems(DRILLS)
         self.cadet = QComboBox()
         self.notes = QLineEdit()
-        self.notes.setPlaceholderText("optional: squad, weather, ground, anything useful for training")
+        self.notes.setPlaceholderText("optional: weather, ground, anything useful for training")
         self.folder = QLineEdit(settings.recordings_dir or str(DEFAULT_ROOT))
         browse = QPushButton("Browse…")
         browse.clicked.connect(self._browse)
@@ -151,7 +151,7 @@ class RecordPage(QWidget):
     def refresh_cadets(self) -> None:
         current = self.cadet.currentData()
         self.cadet.clear()
-        self.cadet.addItem("— none / whole squad —", None)
+        self.cadet.addItem("— none —", None)
         for c in self.store.cadets():
             self.cadet.addItem(f"{c.name}" + (f"  ({c.number})" if c.number else ""), c.id)
         i = self.cadet.findData(current)
@@ -177,7 +177,7 @@ class RecordPage(QWidget):
             self.close_cameras()
             return
         if not any(d.strip() for d in self.settings.cameras.values()):
-            QMessageBox.warning(self, "No cameras", "Assign cameras to front / side / back / corner on the Cameras page first.")
+            QMessageBox.warning(self, "No cameras", "Assign cameras to front / side on the Cameras page first.")
             return
         w, h = (int(x) for x in self.resolution.currentText().split("x"))
         self.connect_btn.setEnabled(False)

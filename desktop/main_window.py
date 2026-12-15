@@ -30,7 +30,6 @@ from desktop.pages.evaluate import EvaluatePage
 from desktop.pages.history import HistoryPage
 from desktop.pages.record import RecordPage
 from desktop.pages.settings_page import SettingsPage
-from desktop.pages.squad import SquadPage
 from desktop.settings import Settings, data_dir
 from desktop.workers import ModelWarmup
 
@@ -38,11 +37,10 @@ from desktop.workers import ModelWarmup
 PAGES = (
     ("dashboard", "Dashboard", "Ctrl+1"),
     ("evaluate", "Evaluate", "Ctrl+2"),
-    ("squad", "Squad", "Ctrl+3"),
-    ("cadets", "Cadets", "Ctrl+4"),
-    ("history", "History", "Ctrl+5"),
-    ("cameras", "Cameras", "Ctrl+6"),
-    ("record", "Record footage", "Ctrl+9"),
+    ("cadets", "Cadets", "Ctrl+3"),
+    ("history", "History", "Ctrl+4"),
+    ("cameras", "Cameras", "Ctrl+5"),
+    ("record", "Record footage", "Ctrl+6"),
     ("calibration", "Calibration", "Ctrl+7"),
     ("settings", "Settings", "Ctrl+8"),
 )
@@ -91,7 +89,6 @@ class MainWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.dashboard = DashboardPage(self.store, self.settings)
         self.evaluate = EvaluatePage(self.store, self.settings)
-        self.squad = SquadPage(self.store, self.settings)
         self.cadets = CadetsPage(self.store, self.settings.default_height_cm, self.settings)
         self.history = HistoryPage(self.store)
         self.cameras = CamerasPage(self.settings)
@@ -99,7 +96,7 @@ class MainWindow(QMainWindow):
         self.calibration = CalibrationPage(self.settings)
         self.settings_page = SettingsPage(self.settings)
         self.page_widgets = {
-            "dashboard": self.dashboard, "evaluate": self.evaluate, "squad": self.squad, "cadets": self.cadets,
+            "dashboard": self.dashboard, "evaluate": self.evaluate, "cadets": self.cadets,
             "history": self.history, "cameras": self.cameras, "record": self.record, "calibration": self.calibration, "settings": self.settings_page,
         }  # fmt: skip
         self.page_names = [name for name, _, _ in PAGES]
@@ -277,7 +274,6 @@ class MainWindow(QMainWindow):
         self.voice.stop()
         self.warmup.wait(5000)
         self.evaluate.shutdown()
-        self.squad.shutdown()
         self.cameras.shutdown()
         self.record.shutdown()
         wait_all()

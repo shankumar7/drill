@@ -1,59 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1500" viewBox="0 0 1200 1500" font-family="Segoe UI, Arial">
-<rect width="1200" height="1500" fill="#ffffff"/>
-<text x="600.0" y="36.0" font-size="24" text-anchor="middle" fill="#1f2a14" font-weight="bold">Camera placement plan (top view) - all distances in cm</text>
-<rect x="525.0" y="355.0" width="150.0" height="150.0" fill="#eef2e3" stroke="#55643a" stroke-width="2"/>
-<circle cx="525.0" cy="505.0" r="7" fill="#c0601a"/>
-<text x="507.0" y="510.0" font-size="14" text-anchor="middle" fill="#1f2a14" font-weight="bold">FR</text>
-<circle cx="675.0" cy="505.0" r="7" fill="#c0601a"/>
-<text x="693.0" y="510.0" font-size="14" text-anchor="middle" fill="#1f2a14" font-weight="bold">FL</text>
-<circle cx="675.0" cy="355.0" r="7" fill="#c0601a"/>
-<text x="693.0" y="360.0" font-size="14" text-anchor="middle" fill="#1f2a14" font-weight="bold">RL</text>
-<circle cx="525.0" cy="355.0" r="7" fill="#c0601a"/>
-<text x="507.0" y="360.0" font-size="14" text-anchor="middle" fill="#1f2a14" font-weight="bold">RR</text>
-<circle cx="600" cy="430" r="13" fill="#2f3b1c"/>
-<line x1="600.0" y1="443.0" x2="600.0" y2="475.0" stroke="#2f3b1c" stroke-width="4"/><path d="M593 470 L600 484 L607 470Z" fill="#2f3b1c"/>
-<text x="600.0" y="408.0" font-size="13" text-anchor="middle" fill="#1f2a14">cadet (faces the front camera)</text>
-<text x="600.0" y="525.0" font-size="13" text-anchor="middle" fill="#1f2a14">calibration square 200 x 200</text>
-<path d="M600.0 767.5 L406.4 491.0 L793.6 491.0Z" fill="#1d6fb8" opacity="0.07"/>
-<line x1="600.0" y1="767.5" x2="600.0" y2="430.0" stroke="#1d6fb8" stroke-width="2" stroke-dasharray="7 5"/>
-<rect x="586.0" y="756.5" width="28" height="22" rx="4" fill="#1d6fb8"/>
-<text x="600.0" y="801.5" font-size="15" text-anchor="middle" fill="#1d6fb8" font-weight="bold">FRONT  (100, -350)</text>
-<text x="600.0" y="592.8" font-size="14" text-anchor="middle" fill="#1d6fb8" font-weight="bold">450</text>
-<path d="M262.5 430.0 L539.0 236.4 L539.0 623.6Z" fill="#8a3fb0" opacity="0.07"/>
-<line x1="262.5" y1="430.0" x2="600.0" y2="430.0" stroke="#8a3fb0" stroke-width="2" stroke-dasharray="7 5"/>
-<rect x="248.5" y="419.0" width="28" height="22" rx="4" fill="#8a3fb0"/>
-<text x="262.5" y="410.0" font-size="15" text-anchor="middle" fill="#8a3fb0" font-weight="bold">SIDE  (-350, 100)</text>
-<text x="431.2" y="424.0" font-size="14" text-anchor="middle" fill="#8a3fb0" font-weight="bold">450</text>
-<path d="M600.0 92.5 L793.6 369.0 L406.4 369.0Z" fill="#b23b3b" opacity="0.07"/>
-<line x1="600.0" y1="92.5" x2="600.0" y2="430.0" stroke="#b23b3b" stroke-width="2" stroke-dasharray="7 5"/>
-<rect x="586.0" y="81.5" width="28" height="22" rx="4" fill="#b23b3b"/>
-<text x="600.0" y="72.5" font-size="15" text-anchor="middle" fill="#b23b3b" font-weight="bold">BACK  (100, 550)</text>
-<text x="600.0" y="255.2" font-size="14" text-anchor="middle" fill="#b23b3b" font-weight="bold">450</text>
-<path d="M838.6 668.6 L506.3 610.0 L780.0 336.3Z" fill="#2e8b57" opacity="0.07"/>
-<line x1="838.6" y1="668.6" x2="600.0" y2="430.0" stroke="#2e8b57" stroke-width="2" stroke-dasharray="7 5"/>
-<rect x="824.6" y="657.6" width="28" height="22" rx="4" fill="#2e8b57"/>
-<text x="838.6" y="702.6" font-size="15" text-anchor="middle" fill="#2e8b57" font-weight="bold">CORNER  (418, -218)</text>
-<text x="719.3" y="543.3" font-size="14" text-anchor="middle" fill="#2e8b57" font-weight="bold">450</text>
-<text x="600.0" y="850.0" font-size="18" text-anchor="middle" fill="#1f2a14" font-weight="bold">Tape-measure each camera from two floor markers (measure along the floor, below the lens)</text>
-<text x="600.0" y="882.0" font-size="17" text-anchor="middle" fill="#1d6fb8">FRONT  :  364.0 cm from FR   and   364.0 cm from FL</text>
-<text x="600.0" y="908.0" font-size="17" text-anchor="middle" fill="#8a3fb0">SIDE   :  364.0 cm from FR   and   364.0 cm from RR</text>
-<text x="600.0" y="934.0" font-size="17" text-anchor="middle" fill="#b23b3b">BACK   :  364.0 cm from RR   and   364.0 cm from RL</text>
-<text x="600.0" y="960.0" font-size="17" text-anchor="middle" fill="#2e8b57">CORNER :  308.6 cm from FL   and   471.7 cm from FR</text>
-<text x="600.0" y="1010.0" font-size="18" text-anchor="middle" fill="#1f2a14" font-weight="bold">Side view: level camera, lens centre at 105 cm, 450 cm from the cadet</text>
-<line x1="80.0" y1="1290.0" x2="1120.0" y2="1290.0" stroke="#1f2a14" stroke-width="3"/>
-<line x1="180.0" y1="1185.0" x2="573.5" y2="1030.0" stroke="#1d6fb8" stroke-width="1.5" stroke-dasharray="6 4"/>
-<line x1="180.0" y1="1185.0" x2="446.6" y2="1290.0" stroke="#1d6fb8" stroke-width="1.5" stroke-dasharray="6 4"/>
-<line x1="180.0" y1="1185.0" x2="710.0" y2="1185.0" stroke="#999999" stroke-width="1" stroke-dasharray="2 4"/>
-<line x1="180.0" y1="1290.0" x2="180.0" y2="1185.0" stroke="#1d6fb8" stroke-width="5"/><rect x="158" y="1173.0" width="36" height="24" rx="4" fill="#1d6fb8"/>
-<line x1="630.0" y1="1290.0" x2="630.0" y2="1142.0" stroke="#2f3b1c" stroke-width="7"/><circle cx="630.0" cy="1130.0" r="12.0" fill="#2f3b1c"/>
-<text x="140.0" y="1237.5" font-size="16" text-anchor="middle" fill="#1f2a14" font-weight="bold">105</text>
-<text x="685.0" y="1204.0" font-size="15" text-anchor="middle" fill="#1f2a14">cadet 172</text>
-<text x="405.0" y="1314.0" font-size="16" text-anchor="middle" fill="#1f2a14" font-weight="bold">450 cm</text>
-<text x="300.0" y="1177.0" font-size="13" text-anchor="start" fill="#1f2a14">horizontal line = picture centre (vertical view 43.0 deg)</text>
-<text x="100.0" y="1350.0" font-size="15" text-anchor="start" fill="#1f2a14">Focal length f = (1280/2) / tan(70/2) = 914 px.   Vertical view = 2 atan(360 / f) = 43.0 deg.</text>
-<text x="100.0" y="1374.0" font-size="15" text-anchor="start" fill="#1f2a14">Minimum distance to fit a 190 cm cadet with 25 cm spare anywhere in the square = 430 cm (plan uses 450).</text>
-<text x="100.0" y="1398.0" font-size="15" text-anchor="start" fill="#1f2a14">Feet row = 360 + f x 105 / 450 = 573.3      Head row = 360 - f x (172 - 105) / 450 = 223.9</text>
-<text x="100.0" y="1422.0" font-size="15" text-anchor="start" fill="#1f2a14">Height = camera height x (feet - head) / (feet - 360) = 105 x (573.3 - 223.9) / (573.3 - 360) = 172.0 cm</text>
-<text x="100.0" y="1446.0" font-size="15" text-anchor="start" fill="#1f2a14">A cadet is 349 px tall; face 30 px (25 px at the far edge; recognition needs 20).</text>
-<text x="100.0" y="1470.0" font-size="15" text-anchor="start" fill="#1f2a14">3 px of error in the head point changes the height by 1.5 cm; four cameras are combined by their median.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1360" viewBox="0 0 1200 1360" font-family="Segoe UI, Arial">
+<rect width="1200" height="1360" fill="#ffffff"/>
+<text x="600.0" y="36.0" font-size="24" text-anchor="middle" fill="#1f2a14" font-weight="bold">Two-camera placement plan (top view) - all distances in cm</text>
+<rect x="525.0" y="255.0" width="150.0" height="150.0" fill="#eef2e3" stroke="#55643a" stroke-width="2"/>
+<circle cx="525.0" cy="405.0" r="7" fill="#c0601a"/>
+<text x="507.0" y="410.0" font-size="14" text-anchor="middle" fill="#1f2a14" font-weight="bold">FR</text>
+<circle cx="675.0" cy="405.0" r="7" fill="#c0601a"/>
+<text x="693.0" y="410.0" font-size="14" text-anchor="middle" fill="#1f2a14" font-weight="bold">FL</text>
+<circle cx="675.0" cy="255.0" r="7" fill="#c0601a"/>
+<text x="693.0" y="260.0" font-size="14" text-anchor="middle" fill="#1f2a14" font-weight="bold">RL</text>
+<circle cx="525.0" cy="255.0" r="7" fill="#c0601a"/>
+<text x="507.0" y="260.0" font-size="14" text-anchor="middle" fill="#1f2a14" font-weight="bold">RR</text>
+<circle cx="600" cy="330" r="13" fill="#2f3b1c"/>
+<line x1="600.0" y1="343.0" x2="600.0" y2="375.0" stroke="#2f3b1c" stroke-width="4"/><path d="M593 370 L600 384 L607 370Z" fill="#2f3b1c"/>
+<text x="600.0" y="308.0" font-size="13" text-anchor="middle" fill="#1f2a14">cadet (faces the front camera)</text>
+<text x="600.0" y="425.0" font-size="13" text-anchor="middle" fill="#1f2a14">calibration square 200 x 200</text>
+<path d="M600.0 667.5 L406.4 391.0 L793.6 391.0Z" fill="#1d6fb8" opacity="0.07"/>
+<line x1="600.0" y1="667.5" x2="600.0" y2="330.0" stroke="#1d6fb8" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="586.0" y="656.5" width="28" height="22" rx="4" fill="#1d6fb8"/>
+<text x="600.0" y="701.5" font-size="15" text-anchor="middle" fill="#1d6fb8" font-weight="bold">FRONT  (100, -350)</text>
+<text x="600.0" y="492.8" font-size="14" text-anchor="middle" fill="#1d6fb8" font-weight="bold">450</text>
+<path d="M262.5 330.0 L539.0 136.4 L539.0 523.6Z" fill="#8a3fb0" opacity="0.07"/>
+<line x1="262.5" y1="330.0" x2="600.0" y2="330.0" stroke="#8a3fb0" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="248.5" y="319.0" width="28" height="22" rx="4" fill="#8a3fb0"/>
+<text x="262.5" y="310.0" font-size="15" text-anchor="middle" fill="#8a3fb0" font-weight="bold">SIDE  (-350, 100)</text>
+<text x="431.2" y="324.0" font-size="14" text-anchor="middle" fill="#8a3fb0" font-weight="bold">450</text>
+<text x="600.0" y="750.0" font-size="18" text-anchor="middle" fill="#1f2a14" font-weight="bold">Tape-measure each camera from two floor markers (measure along the floor, below the lens)</text>
+<text x="600.0" y="782.0" font-size="17" text-anchor="middle" fill="#1d6fb8">FRONT  :  364.0 cm from FR   and   364.0 cm from FL</text>
+<text x="600.0" y="808.0" font-size="17" text-anchor="middle" fill="#8a3fb0">SIDE   :  364.0 cm from FR   and   364.0 cm from RR</text>
+<text x="600.0" y="860.0" font-size="18" text-anchor="middle" fill="#1f2a14" font-weight="bold">Side view: level camera, lens centre at 105 cm, 450 cm from the cadet</text>
+<line x1="80.0" y1="1140.0" x2="1120.0" y2="1140.0" stroke="#1f2a14" stroke-width="3"/>
+<line x1="180.0" y1="1035.0" x2="573.5" y2="880.0" stroke="#1d6fb8" stroke-width="1.5" stroke-dasharray="6 4"/>
+<line x1="180.0" y1="1035.0" x2="446.6" y2="1140.0" stroke="#1d6fb8" stroke-width="1.5" stroke-dasharray="6 4"/>
+<line x1="180.0" y1="1035.0" x2="710.0" y2="1035.0" stroke="#999999" stroke-width="1" stroke-dasharray="2 4"/>
+<line x1="180.0" y1="1140.0" x2="180.0" y2="1035.0" stroke="#1d6fb8" stroke-width="5"/><rect x="158" y="1023.0" width="36" height="24" rx="4" fill="#1d6fb8"/>
+<line x1="630.0" y1="1140.0" x2="630.0" y2="992.0" stroke="#2f3b1c" stroke-width="7"/><circle cx="630.0" cy="980.0" r="12.0" fill="#2f3b1c"/>
+<text x="140.0" y="1087.5" font-size="16" text-anchor="middle" fill="#1f2a14" font-weight="bold">105</text>
+<text x="685.0" y="1054.0" font-size="15" text-anchor="middle" fill="#1f2a14">cadet 172</text>
+<text x="405.0" y="1164.0" font-size="16" text-anchor="middle" fill="#1f2a14" font-weight="bold">450 cm</text>
+<text x="300.0" y="1027.0" font-size="13" text-anchor="start" fill="#1f2a14">horizontal line = picture centre (vertical view 43.0 deg)</text>
+<text x="100.0" y="1200.0" font-size="15" text-anchor="start" fill="#1f2a14">Focal length f = (1280/2) / tan(70/2) = 914 px.   Vertical view = 2 atan(360 / f) = 43.0 deg.</text>
+<text x="100.0" y="1224.0" font-size="15" text-anchor="start" fill="#1f2a14">Minimum distance to fit a 190 cm cadet with 25 cm spare anywhere in the square = 430 cm (plan uses 450).</text>
+<text x="100.0" y="1248.0" font-size="15" text-anchor="start" fill="#1f2a14">Feet row = 360 + f x 105 / 450 = 573.3      Head row = 360 - f x (172 - 105) / 450 = 223.9</text>
+<text x="100.0" y="1272.0" font-size="15" text-anchor="start" fill="#1f2a14">Height = camera height x (feet - head) / (feet - 360) = 105 x (573.3 - 223.9) / (573.3 - 360) = 172.0 cm</text>
+<text x="100.0" y="1296.0" font-size="15" text-anchor="start" fill="#1f2a14">A cadet is 349 px tall; face 30 px (25 px at the far edge; recognition needs 20).</text>
+<text x="100.0" y="1320.0" font-size="15" text-anchor="start" fill="#1f2a14">3 px of error in the head point changes the height by 1.5 cm; the front and side readings are averaged.</text>
 </svg>

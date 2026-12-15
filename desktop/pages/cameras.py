@@ -1,4 +1,4 @@
-"""Cameras page: find cameras, preview them, and choose which is front/side/back/corner."""
+"""Cameras page: find cameras, preview them, and choose which is front and side."""
 
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ class CamerasPage(QWidget):
         title.setObjectName("PageTitle")
         root.addWidget(title)
         intro = QLabel(
-            "Choose which camera is the front, side, back or corner camera. Swap roles at any time with the dropdowns. "
+            "Choose which camera is the front camera and which is the side camera (on the cadet's right). Swap them at any time with the dropdowns. "
             "Rotate or mirror a camera that is mounted on its side or shows a mirror image. A video file can stand in "
             "for a camera (it plays in a loop), which is useful for demonstrations."
         )

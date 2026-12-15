@@ -1,4 +1,4 @@
-"""Finding cameras and assigning them roles (front, side, back, corner).
+"""Finding cameras and assigning them roles (front and side).
 
 A role is what the operator calls a camera; the device is what the computer
 calls it (USB index ``0``, ``1``, … or a stream URL such as ``rtsp://…`` or a
@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-ROLES = ("front", "side", "back", "corner")
+ROLES = ("front", "side")  # the two-camera setup: facing the cadet, and on the cadet's right
 ROTATIONS = (0, 90, 180, 270)
 
 

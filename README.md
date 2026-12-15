@@ -1,10 +1,10 @@
 # Military Drill Evaluation System
 
-A desktop application that evaluates **foot drill** against the drill précis (*Drill Précis, Terminal Behaviour: NH Course*), for one cadet or a **whole squad**. One computer with up to four cameras tracks every cadet with a persistent identity, measures their posture in degrees and centimetres, and reports each check with the précis paragraph it comes from.
+A desktop application that evaluates **foot drill** against the drill précis (*Drill Précis, Terminal Behaviour: NH Course*), for one cadet at a time. One computer with **two cameras (front and side)** follows the cadet, measures their posture in degrees and centimetres, and reports each check with the précis paragraph it comes from.
 
 > **Status**
 > - **Works end to end on recorded footage:** single-cadet evaluation of Savdhan, Vishram, Aaram Se and Salute, with cadet records, history and PDF reports. Every correct demonstration in the shared footage passes.
-> - **Built, tested in simulation:** squad mode (floor calibration, persistent identities for 16 cadets, per-cadet scores). It needs a recording of a real squad with the four corner cameras.
+> - **Switched off for now:** squad mode. The app is set up for one cadet and two cameras (front and side); the squad code and the squad sections below are kept for later.
 > - **Experimental:** quick and slow march (pace rate). The algorithm works on synthetic marching; the shared clips are too short and hand-held to validate it.
 
 ---
@@ -40,13 +40,12 @@ The app opens on the **Dashboard**. The sidebar (with the SDD, MCEME logo and th
 
 | Page | What it does |
 |---|---|
-| **Dashboard** | Start page: cadets on the roster, evaluations saved, pass rate, evaluations this week, the latest results, and system status (GPU or CPU, pose model, which cameras are assigned and floor-calibrated). Quick buttons to *Evaluate a cadet*, *Squad mode* and *Set up cameras*. |
-| **Evaluate** | One cadet. Open a recorded take (a folder with `front.mp4`, `side.mp4`, `back.mp4`, any subset), or pick one from **Recent takes**, or switch the source to live cameras; choose the commanded position and the cadet; press *Evaluate*. You get the camera views lined up in time with the skeleton drawn (body parts of failing checks in red/orange), replay with *Jump to hold*, the score and verdict, and every check with measured value, target, camera and précis paragraph. *Save to cadet record*, *Export PDF*. |
-| **Squad** | All cadets at once with the calibrated cameras, live or from a recorded folder (one video per camera, named after its role, e.g. `front.mp4`). Fall the squad in and press *Roll call*: tick who is on parade, and names are given in that order, front rank first from the right marker. Each cadet is labelled on the video; the table shows slot, cameras seeing them (or *out of view*), position, score, verdict and what needs work. |
+| **Dashboard** | Start page: cadets on the roster, evaluations saved, pass rate, evaluations this week, the latest results, and system status (GPU or CPU, pose model, which cameras are assigned and floor-calibrated). Quick buttons to *Evaluate a cadet*, *Set up cameras*. |
+| **Evaluate** | One cadet. Open a recorded take (a folder with `front.mp4`, `side.mp4`, any subset), or pick one from **Recent takes**, or switch the source to live cameras; choose the commanded position and the cadet; press *Evaluate*. You get the camera views lined up in time with the skeleton drawn (body parts of failing checks in red/orange), replay with *Jump to hold*, the score and verdict, and every check with measured value, target, camera and précis paragraph. *Save to cadet record*, *Export PDF*. |
 | **Cadets** | Roster: name, number, unit, **height** (height sets the measurement scale for single-camera footage). **Register cadet** also takes **four photos: front (face), left side, right side and back**, from any connected camera (or from a file). They are stored only on this PC in `data\app\cadets\<id>\front.jpg, left.jpg, right.jpg, back.jpg`, and deleting a cadet deletes the photos. Can import names and photos from the old app's `cadets.db` (PINs are not imported). |
 | **History** | Saved results per cadet, every check of a selected result, a **score-over-time chart** (green = pass, red = not passed, dashed line = pass mark 80), and **Export CSV** with every check's result (opens in Excel). |
-| **Cameras** | Which camera is front, side, back or corner, with live previews. See below. |
-| **Record footage** | Records **all four cameras at once**, in sync, to build the drill dataset for training. Choose the drill, the cadet (or whole squad), notes and the folder, then press *Connect cameras* and *Start recording*. Each take is saved as `Dataset\<Drill>\take_N\front.mp4, side.mp4, back.mp4, corner.mp4`, the same layout as the shared footage, so the Evaluate page and `scripts\inventory_footage.py` read it directly. It also writes `take.json` (drill, cadet, instructor, time, cameras, frame counts) and per-camera frame timestamps. A take is never overwritten, a file is only named `.mp4` once it is closed properly, and recording refuses to start with less than 2 GB free. |
+| **Cameras** | Which camera is front and which is side, with live previews. See below. |
+| **Record footage** | Records **both cameras at once**, in sync, to build the drill dataset for training. Choose the drill, the cadet, notes and the folder, then press *Connect cameras* and *Start recording*. Each take is saved as `Dataset\<Drill>\take_N\front.mp4, side.mp4`, the same layout as the shared footage, so the Evaluate page and `scripts\inventory_footage.py` read it directly. It also writes `take.json` (drill, cadet, instructor, time, cameras, frame counts) and per-camera frame timestamps. A take is never overwritten, a file is only named `.mp4` once it is closed properly, and recording refuses to start with less than 2 GB free. |
 | **Calibration** | (Where to put the cameras, with exact distances: [docs/camera_placement.svg](docs/camera_placement.svg).) Once after mounting the cameras: put four markers at the corners of a measured rectangle on the parade ground, then click them in each camera's image (front-right, front-left, rear-left, rear-right). |
 | **Settings** | Five tabs. **General:** instructor and unit (printed on reports). **Evaluation:** pass mark (default 80), default cadet height, quick-march standard (unit 120, recruits 135, rifle units 140, NCC boys 116, NCC girls 110 paces/min). **Pose model:** model, RTMPose accuracy (balanced / most accurate / fastest), YOLO weights, GPU or CPU; a change reloads the model in the background. **Recording & photos:** recordings folder, resolution, frame rate, and whether all four cadet photos are required. **Data & system:** open the data folder, back up data to a .zip, clear the pose cache, and GPU / CUDA / ONNX Runtime / disk information. Unsaved changes are marked, *Undo changes* and *Restore defaults* are available, Ctrl+S saves, and leaving the page with unsaved changes asks first. |
 
@@ -77,7 +76,7 @@ Under the checks, the **Coach** panel lists the corrections that bring the cadet
 
 | Keys | Action |
 |---|---|
-| Ctrl+1 … Ctrl+8 | Dashboard, Evaluate, Squad, Cadets, History, Cameras, Calibration, Settings |
+| Ctrl+1 … Ctrl+8 | Dashboard, Evaluate, Cadets, History, Cameras, Record footage, Calibration, Settings |
 | Space | Play / pause the replay (Evaluate) |
 | Ctrl+O | Open a take folder |
 | Ctrl+E | Evaluate |
@@ -94,8 +93,7 @@ About ten minutes, using the shared footage in `data/footage` (any take folder w
 4. **Wrong position:** open *Samne_Salute/take_2* but command *Vishram*: the verdict is **WRONG POSITION**. A cadet cannot pass by doing a different drill.
 5. **Save and PDF:** save to a cadet's record (Ctrl+S), export the PDF (Ctrl+P).
 6. **History:** the score chart and CSV export.
-7. **Cameras:** add `front.mp4` and `back.mp4` from a take as *video cameras*, swap front and back with one dropdown, save. Switch Evaluate to *Live cameras* and press *Start live* to show live evaluation.
-8. **Squad mode:** explain the four-corner layout and persistent identities (README section *Can one PC evaluate a squad of 16?*, and `scripts/compare_camera_layouts.py`).
+7. **Cameras:** add `front.mp4` and `side.mp4` from a take as *video cameras*, swap front and side with one dropdown, save. Switch Evaluate to *Live cameras* and press *Start live* to show live evaluation.
 
 From the command line, `python scripts/evaluate_take.py <take folder>` prints the same report without the app.
 

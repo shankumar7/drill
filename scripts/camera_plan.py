@@ -25,12 +25,9 @@ def plan(hfov: float = 70.0, camera_height: float = 105.0, distance: float = 450
     need = max(camera_height + MARGIN, TALLEST - camera_height + MARGIN)
     nearest = need / math.tan(half_v)  # a standing person fits head-to-foot from this far
     centre = (zone / 2, zone / 2)
-    diag = distance / math.sqrt(2)
     cameras = {
         "front": (centre[0], centre[1] - distance),
         "side": (centre[0] - distance, centre[1]),  # on the cadet's right
-        "back": (centre[0], centre[1] + distance),
-        "corner": (centre[0] + diag, centre[1] - diag),  # front-left diagonal
     }
     marks = {"FR": (0.0, 0.0), "FL": (zone, 0.0), "RL": (zone, zone), "RR": (0.0, zone)}
     tapes = {name: {m: math.dist(pos, p) for m, p in marks.items()} for name, pos in cameras.items()}
@@ -54,11 +51,11 @@ def _line(x1, y1, x2, y2, colour="#55643a", width=2, dash=""):
 
 
 def svg(p: dict) -> str:
-    out = ['<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1500" viewBox="0 0 1200 1500" font-family="Segoe UI, Arial">',
-           '<rect width="1200" height="1500" fill="#ffffff"/>']  # fmt: skip
-    out.append(_text(600, 36, "Camera placement plan (top view) - all distances in cm", 24, bold=True))
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1360" viewBox="0 0 1200 1360" font-family="Segoe UI, Arial">',
+           '<rect width="1200" height="1360" fill="#ffffff"/>']  # fmt: skip
+    out.append(_text(600, 36, "Two-camera placement plan (top view) - all distances in cm", 24, bold=True))
     s = min(0.75, 340 / p["distance"])
-    cx, cy = 600, 430
+    cx, cy = 600, 330
     zx, zy = p["zone"] / 2, p["zone"] / 2
 
     def pt(x, y):  # floor -> drawing: front at the bottom, the cadet's right on the left
@@ -74,7 +71,7 @@ def svg(p: dict) -> str:
     out.append(_line(cx, cy + 13, cx, cy + 45, "#2f3b1c", 4) + f'<path d="M{cx - 7} {cy + 40} L{cx} {cy + 54} L{cx + 7} {cy + 40}Z" fill="#2f3b1c"/>')
     out.append(_text(cx, cy - 22, "cadet (faces the front camera)", 13))
     out.append(_text(cx, cy + half + 20, f"calibration square {p['zone']:.0f} x {p['zone']:.0f}", 13))
-    colours = {"front": "#1d6fb8", "side": "#8a3fb0", "back": "#b23b3b", "corner": "#2e8b57"}
+    colours = {"front": "#1d6fb8", "side": "#8a3fb0"}
     half_h = math.radians(p["hfov"]) / 2
     for name, (mx, my) in p["cameras"].items():
         x, y = pt(mx, my)
@@ -89,19 +86,19 @@ def svg(p: dict) -> str:
         out.append(_text(x, y + dy, f"{name.upper()}  ({mx:.0f}, {my:.0f})", 15, colour=colours[name], bold=True))
         out.append(_text((x + cx) / 2, (y + cy) / 2 - 6, f"{p['distance']:.0f}", 14, colour=colours[name], bold=True))
 
-    top = 850
+    top = 750
     out.append(_text(600, top, "Tape-measure each camera from two floor markers (measure along the floor, below the lens)", 18, bold=True))
-    pairs = {"front": ("FR", "FL"), "side": ("FR", "RR"), "back": ("RR", "RL"), "corner": ("FL", "FR")}
+    pairs = {"front": ("FR", "FL"), "side": ("FR", "RR")}
     for i, (name, (a, b)) in enumerate(pairs.items()):
         t = p["tapes"][name]
         out.append(_text(600, top + 32 + i * 26, f"{name.upper():7s}:  {t[a]:.1f} cm from {a}   and   {t[b]:.1f} cm from {b}", 17, colour=colours[name]))
 
     # side view
-    top = 1010
+    top = 860
     out.append(_text(600, top, "Side view: level camera, lens centre at "
                      f"{p['height']:.0f} cm, {p['distance']:.0f} cm from the cadet", 18, bold=True))
     k = min(1.0, 700 / p["distance"])
-    floor, camx = 1290, 180
+    floor, camx = 1140, 180
     person = camx + p["distance"] * k
     lens = floor - p["height"] * k
     half_v = math.radians(p["vfov"]) / 2
@@ -129,10 +126,10 @@ def svg(p: dict) -> str:
         f"Height = camera height x (feet - head) / (feet - 360) = {h:.0f} x ({foot_row:.1f} - {head_row:.1f}) / ({foot_row:.1f} - 360) = "
         f"{h * (foot_row - head_row) / (foot_row - IMAGE_H / 2):.1f} cm",
         f"A cadet is {p['person_px']:.0f} px tall; face {p['face_px']:.0f} px ({p['face_px_far']:.0f} px at the far edge; recognition needs 20).",
-        f"3 px of error in the head point changes the height by {p['cm_per_3px']:.1f} cm; four cameras are combined by their median.",
+        f"3 px of error in the head point changes the height by {p['cm_per_3px']:.1f} cm; the front and side readings are averaged.",
     ]
     for i, line in enumerate(lines):
-        out.append(_text(100, 1350 + i * 24, line, 15, "start"))
+        out.append(_text(100, 1200 + i * 24, line, 15, "start"))
     out.append("</svg>")
     return "\n".join(out)
 

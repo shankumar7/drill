@@ -71,8 +71,8 @@ class CalibrationPage(QWidget):
             "Place four markers at the corners of a measured rectangle on the parade ground. For each camera, "
             "load a frame and click the markers in order: 1 front-right, 2 front-left, 3 rear-left, 4 rear-right "
             "(“front” = the side the squad faces). Do this once after the cameras are mounted. Click the same four "
-            "physical markers in every camera: with two or more cameras calibrated, live mode uses the floor "
-            "position to follow the same cadet in all of them."
+            "physical markers in both cameras: with both calibrated, live mode uses the floor position to follow "
+            "the same cadet in each, and measures height."
         )
         help_text.setWordWrap(True)
         help_text.setObjectName("Muted")
@@ -85,11 +85,11 @@ class CalibrationPage(QWidget):
         self.camera.setEditable(True)
         self.width = QDoubleSpinBox()
         self.width.setRange(50, 5000)
-        self.width.setValue(600)
+        self.width.setValue(200)
         self.width.setSuffix(" cm wide")
         self.depth = QDoubleSpinBox()
         self.depth.setRange(50, 5000)
-        self.depth.setValue(400)
+        self.depth.setValue(200)
         self.depth.setSuffix(" cm deep")
         form.addRow("Camera", self.camera)
         form.addRow("Rectangle", self.width)
@@ -202,6 +202,6 @@ class CalibrationPage(QWidget):
         cal.save(calibration_dir())
         self.status.setText(
             f"Saved {cal.camera}. Four marks fit the mapping exactly, so check it: stand on a known spot "
-            "and confirm the squad page places you there."
+            "and check that live mode keeps the same person locked in both cameras and shows a sensible height."
         )
         self._refresh_saved()
