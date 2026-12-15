@@ -175,6 +175,7 @@ class LiveWorker(QThread):
         self.use_measured_height = use_measured_height  # no cadet chosen: judge with the measured height
         self._relock = threading.Event()
         self._restart_scoring = threading.Event()
+        self._generation = 0  # bumped whenever earlier results stop applying
         self._wake = threading.Event()  # a new camera frame or a finished pose
         self._ui_busy_since = 0.0  # when the window was last given frames it has not drawn yet
         self.cameras = {view: dev for view, dev in cameras.items() if dev.strip()}
@@ -194,12 +195,14 @@ class LiveWorker(QThread):
     def set_position(self, position) -> None:
         """Judge another drill from now on. Cameras and the cadet lock carry on."""
         self.position = position
+        self._generation += 1
         self._restart_scoring.set()
         self._wake.set()
 
     def relock(self) -> None:
         """Forget the target: the next person in front of the cameras becomes the cadet."""
         self._relock.set()
+        self._generation += 1
         self._restart_scoring.set()  # what was seen of the previous cadet must not be scored
 
     def _load_floors(self):
@@ -349,11 +352,14 @@ class LiveWorker(QThread):
                     history = deque(o for o in history if o.view not in offline_set)
                 if pending is not None and pending.done():
                     try:
-                        self.result.emit(pending.result())
+                        value = pending.result()
+                        if judged == self._generation:  # not asked for under an earlier drill or cadet
+                            self.result.emit(value)
                     finally:
                         pending = None
                 if pending is None and now - last_eval >= self.EVAL_EVERY_S and history:
                     last_eval = now
+                    judged = self._generation
                     pending = judge.submit(judge_window, list(history), self.position, self.height_cm, self.settings.paces_per_min)
         except Exception as exc:
             traceback.print_exc()

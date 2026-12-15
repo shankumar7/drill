@@ -507,6 +507,7 @@ class EvaluatePage(QWidget):
         self.live.status.connect(self.progress_label.setText)
         self.live.failed.connect(self._on_live_failed)
         self.live.start()
+        self._live_cadet = self.cadet_box.currentData()
         self.cadet_box.setEnabled(False)  # the lock, height and saved record are for this cadet
         self.run_btn.setText("Stop live")
 
@@ -549,6 +550,10 @@ class EvaluatePage(QWidget):
         cid = self.cadet_box.currentData()
         if cid is None:
             QMessageBox.information(self, "Choose a cadet", "Select the cadet this result belongs to.")
+            return
+        if self.source_box.currentIndex() == 1 and cid != getattr(self, "_live_cadet", cid):
+            QMessageBox.information(self, "Choose a cadet",
+                                    "Choose the cadet before starting live, so the lock and height used for scoring are theirs.")
             return
         source = f"take: {self.take_dir.parent.name}/{self.take_dir.name}" if self.source_box.currentIndex() == 0 else "live"
         session = self.store.start_session(source, instructor=self.settings.instructor or None)

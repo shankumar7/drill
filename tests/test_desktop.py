@@ -164,6 +164,40 @@ def test_live_mode_follows_the_drill_choice_without_restarting(app, tmp_path, mo
     page.apply_voice_command(Position.VISHRAM, False)
     assert len(started) == 1, "changing drill must keep the same worker, so the cadet stays locked"
     assert started[0].judging[-1] == Position.VISHRAM and Position.SALUTE in started[0].judging
+    # a live result scored for no particular cadet cannot be filed under one afterwards
+    cid = page.store.add_cadet("Later Choice", height_cm=180)
+    page.refresh_cadets()
+    page.cadet_box.setCurrentIndex(page.cadet_box.findData(cid))
+    [result] = evaluate(hold(front(), profile()), Position.VISHRAM)
+    page._show_result(result)
+    refused = []
+    monkeypatch.setattr(page_module.QMessageBox, "information", lambda *a: refused.append(a[2]))
+    page._save()
+    assert refused and "before starting live" in refused[0] and not page.store.results(cid)
+
     page.source_box.setCurrentIndex(0)
     assert page.live is None and started[0].stopped and page.cadet_box.isEnabled()
+    page.store.close()
+
+
+def test_leaving_the_record_page_releases_idle_cameras_but_not_a_recording(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("DRILLEVAL_HOME", str(tmp_path))
+    from backend.store.db import Store
+    from desktop.pages.record import RecordPage
+    from desktop.settings import Settings
+
+    class Recorder:
+        def __init__(self, recording):
+            self.recording, self.closed = recording, False
+
+        def close(self):
+            self.closed = True
+
+    page = RecordPage(Store(tmp_path / "drill.db"), Settings())
+    for recording in (False, True):
+        page.recorder = recorder = Recorder(recording)
+        page.show()
+        page.hide()
+        assert recorder.closed is not recording
+    page.recorder = None
     page.store.close()
