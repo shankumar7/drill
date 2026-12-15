@@ -117,3 +117,53 @@ def test_voice_command_switches_drill(app, tmp_path, monkeypatch):
     assert window.pages.currentWidget() is window.evaluate
     assert window.evaluate._position().value == "vishram"
     window._voice_command(__import__("backend.voice", fromlist=["match_command"]).match_command("Tham"))
+
+
+def test_live_mode_follows_the_drill_choice_without_restarting(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("DRILLEVAL_HOME", str(tmp_path))
+    from PySide6.QtCore import QObject, Signal
+
+    from desktop.pages import evaluate as page_module
+    from desktop.settings import Settings
+    from backend.store.db import Store
+
+    started = []
+
+    class FakeLive(QObject):
+        frames = Signal(object)
+        result = Signal(object)
+        status = Signal(str)
+        failed = Signal(str)
+
+        def __init__(self, cameras, position, *args):
+            super().__init__()
+            self.judging, self.stopped = [position], False
+            started.append(self)
+
+        def start(self):
+            pass
+
+        def set_position(self, position):
+            self.judging.append(position)
+
+        def stop(self):
+            self.stopped = True
+
+        def wait(self, ms):
+            return True
+
+        def isRunning(self):  # noqa: N802
+            return False
+
+    monkeypatch.setattr(page_module, "LiveWorker", FakeLive)
+    page = page_module.EvaluatePage(Store(tmp_path / "drill.db"), Settings())
+    page.source_box.setCurrentIndex(1)
+    page._toggle_live()
+    assert not page.cadet_box.isEnabled()
+    page.position_box.setCurrentIndex(page.position_box.findData(Position.SALUTE))
+    page.apply_voice_command(Position.VISHRAM, False)
+    assert len(started) == 1, "changing drill must keep the same worker, so the cadet stays locked"
+    assert started[0].judging[-1] == Position.VISHRAM and Position.SALUTE in started[0].judging
+    page.source_box.setCurrentIndex(0)
+    assert page.live is None and started[0].stopped and page.cadet_box.isEnabled()
+    page.store.close()

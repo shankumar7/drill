@@ -189,6 +189,10 @@ class RecordPage(QWidget):
         retire(self.opener)  # done is emitted from inside run(): the thread is still ending
         self.opener = None
         self.connect_btn.setEnabled(True)
+        if not self.isVisible():  # left the page while connecting: do not hold the cameras
+            rec.close()
+            self.status.setText("Cameras not connected.")
+            return
         if not rec.threads:
             rec.close()
             msg = "\n".join(f"{r}: {e}" for r, e in rec.failed.items()) or "No camera answered."
@@ -286,6 +290,12 @@ class RecordPage(QWidget):
         if rec.recording:
             t = int(rec.elapsed())
             self.status.setText(f"● REC  {t // 60:02d}:{t % 60:02d}   →  {rec.folder}")
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        super().hideEvent(event)
+        # leaving the page releases the cameras for live evaluation; a running recording carries on
+        if not event.spontaneous() and self.recorder is not None and not self.recorder.recording:
+            self.close_cameras()
 
     def shutdown(self) -> None:
         if self.opener is not None:  # cameras still connecting: wait, then release them

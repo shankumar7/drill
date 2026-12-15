@@ -174,6 +174,7 @@ class LiveWorker(QThread):
         self.lock = None
         self.use_measured_height = use_measured_height  # no cadet chosen: judge with the measured height
         self._relock = threading.Event()
+        self._restart_scoring = threading.Event()
         self._wake = threading.Event()  # a new camera frame or a finished pose
         self._ui_busy_since = 0.0  # when the window was last given frames it has not drawn yet
         self.cameras = {view: dev for view, dev in cameras.items() if dev.strip()}
@@ -190,9 +191,16 @@ class LiveWorker(QThread):
         self._ui_busy_since = 0.0
         self._wake.set()
 
+    def set_position(self, position) -> None:
+        """Judge another drill from now on. Cameras and the cadet lock carry on."""
+        self.position = position
+        self._restart_scoring.set()
+        self._wake.set()
+
     def relock(self) -> None:
         """Forget the target: the next person in front of the cameras becomes the cadet."""
         self._relock.set()
+        self._restart_scoring.set()  # what was seen of the previous cadet must not be scored
 
     def _load_floors(self):
         """Each camera's floor calibration, and what is wrong with any that cannot be fully trusted."""
@@ -249,6 +257,7 @@ class LiveWorker(QThread):
             floors, problems = self._load_floors()
             ruler = HeightEstimator(floors, self.settings.camera_hfov)
             history: deque[Observation] = deque()
+            start_height = self.height_cm
             last_eval = 0.0
             last_box: dict[str, tuple[float, object]] = {}  # view -> (time seen, bbox)
             smoothers = {view: PoseSmoother() for view in sources}  # steady live skeleton
@@ -278,7 +287,13 @@ class LiveWorker(QThread):
                     running.clear()
                     lock.reset()
                     ruler.reset()
+                    self.height_cm = start_height
                     last_box.clear()
+
+                if self._restart_scoring.is_set():
+                    self._restart_scoring.clear()
+                    history.clear()
+                    pending, last_eval = None, 0.0  # an answer still being worked out is stale
 
                 done = [view for view, (_, future) in running.items() if future.done()]
                 for view in done:

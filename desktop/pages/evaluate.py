@@ -89,6 +89,7 @@ class EvaluatePage(QWidget):
         self.position_box = QComboBox()
         for p in Position:
             self.position_box.addItem(POSITION_TITLES[p], p)
+        self.position_box.currentIndexChanged.connect(self._position_changed)
         self.cadet_box = QComboBox()
         self.run_btn = QPushButton("Evaluate")
         self.run_btn.setObjectName("Primary")
@@ -211,11 +212,25 @@ class EvaluatePage(QWidget):
 
     def _source_changed(self) -> None:
         live = self.source_box.currentIndex() == 1
+        if not live and self.live is not None:
+            self._toggle_live()  # leaving live mode: release the cameras
         self.open_btn.setVisible(not live)
         self.take_label.setVisible(not live)
         self.recent_box.setVisible(not live)
         self.run_btn.setText("Start live" if live else "Evaluate")
         self._set_playback(not live and bool(self.sources))
+
+    def _clear_result(self, message: str) -> None:
+        self.result = self.coaching = None
+        self.badge.clear(message)
+        self.rules.setRowCount(0)
+        self.coach.clear("Corrections appear here after an evaluation.")
+        self._set_result_actions(False)
+
+    def _position_changed(self) -> None:
+        if self.live is not None:
+            self.live.set_position(self._position())
+            self._clear_result(f"Judging {POSITION_TITLES[self._position()]}…")
 
     # -------------------------------------------------------------- recorded
 
@@ -266,9 +281,11 @@ class EvaluatePage(QWidget):
             self.position_box.setCurrentIndex(index)
         title = POSITION_TITLES[position]
         if live_source:
-            if self.live is not None:
-                self._toggle_live()  # restart so the new drill is judged
-            self._toggle_live()
+            if self.live is None:
+                self._toggle_live()
+            else:  # keep the cameras and the locked cadet; judge afresh, even for the same drill
+                self.live.set_position(position)
+                self._clear_result(f"Judging {title}…")
             return f"{title}: evaluating live"
         if getattr(self, "take_dir", None) and self.run_btn.isEnabled():
             self._run()
@@ -466,6 +483,7 @@ class EvaluatePage(QWidget):
     def relock_target(self) -> None:
         if self.live is not None:
             self.live.relock()
+            self._clear_result("Waiting for the cadet")
             self.progress_label.setText("Re-locking: waiting for the hand signal" if self.settings.gesture_lock
                                         else "Re-locking: the next person in front of the cameras becomes the cadet")
 
@@ -475,6 +493,7 @@ class EvaluatePage(QWidget):
             self.live.wait(2000)
             retire(self.live)  # closing the cameras can take longer than 2 s
             self.live = None
+            self.cadet_box.setEnabled(True)
             self.run_btn.setText("Start live")
             self.progress_label.setText("Live stopped")
             return
@@ -488,6 +507,7 @@ class EvaluatePage(QWidget):
         self.live.status.connect(self.progress_label.setText)
         self.live.failed.connect(self._on_live_failed)
         self.live.start()
+        self.cadet_box.setEnabled(False)  # the lock, height and saved record are for this cadet
         self.run_btn.setText("Stop live")
 
     def _on_live_frames(self, frames: dict) -> None:
@@ -507,6 +527,7 @@ class EvaluatePage(QWidget):
     def _on_live_failed(self, message: str) -> None:
         retire(self.live)  # the thread is still shutting down when this arrives
         self.live = None
+        self.cadet_box.setEnabled(True)
         self.run_btn.setText("Start live")
         QMessageBox.warning(self, "Live cameras", message)
 
@@ -514,8 +535,10 @@ class EvaluatePage(QWidget):
         if self.live is not None:
             self.live.stop()
             self.live.wait(2000)
+            retire(self.live)  # releasing cameras can take longer: never destroy a running thread
         if self.worker is not None and self.worker.isRunning():
             self.worker.wait(5000)
+            retire(self.worker)
         retire(self.coach_worker)
 
     # --------------------------------------------------------------- results
