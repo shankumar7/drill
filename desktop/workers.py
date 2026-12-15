@@ -321,7 +321,8 @@ class LiveWorker(QThread):
                     measured = ruler.height_cm()
                     if measured is not None:
                         text += f" · height {measured:.0f} cm ({len(ruler.per_camera())} camera(s))"
-                        if self.use_measured_height:
+                        # a calibration flagged above may be wrong: show its height, but do not score with it
+                        if self.use_measured_height and not problems.keys() & ruler.per_camera().keys():
                             self.height_cm = measured
                     self.status.emit(text)
                 now = time.monotonic() - start
