@@ -165,7 +165,7 @@ flowchart LR
 
 ### Threads in the app
 
-Pose estimation and camera capture never run on the window's thread. `TakeWorker` evaluates a recorded take and reports progress. `LiveWorker` and `SquadWorker` read cameras, run pose, update the tracker and re-evaluate the last 6–8 seconds every half second, sending frames and results back through Qt signals. The pose model is loaded once and shared.
+Pose estimation and camera capture never run on the window's thread. `TakeWorker` evaluates a recorded take and reports progress. `LiveWorker` and `SquadWorker` read cameras, run pose, update the tracker and re-evaluate the last 6–8 seconds every half second, sending frames and results back through Qt signals. In live mode each camera runs on its own thread and never waits for the other, the person detector runs beside the pose network, the drill rules are scored in a separate process, and frames are dropped rather than queued when the window is busy. The pose model is loaded once and shared.
 
 ---
 

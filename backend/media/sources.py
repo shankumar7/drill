@@ -12,6 +12,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import cv2
 import numpy as np
@@ -79,7 +80,8 @@ class LiveCameraSource:
     """
 
     def __init__(
-        self, device: int | str, view: str, clock_start: float | None = None, rotation: int = 0, mirror: bool = False
+        self, device: int | str, view: str, clock_start: float | None = None, rotation: int = 0, mirror: bool = False,
+        on_frame: Callable[[], None] | None = None,
     ) -> None:
         from backend.media.cameras import open_capture
 
@@ -87,6 +89,7 @@ class LiveCameraSource:
         self.view = view
         self.rotation = rotation
         self.mirror = mirror
+        self._on_frame = on_frame  # called from the camera thread as each frame arrives
         self.clock_start = time.monotonic() if clock_start is None else clock_start
         self._is_file = isinstance(device, str) and Path(device).is_file()
         self._cap = open_capture(device)
@@ -120,6 +123,8 @@ class LiveCameraSource:
                     self.dropped += 1
                 self._latest = Frame(self.view, index, stamp, image)
             index += 1
+            if self._on_frame is not None:
+                self._on_frame()
             if self._is_file:
                 time.sleep(1.0 / self._file_fps)
 

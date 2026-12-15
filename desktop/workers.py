@@ -11,12 +11,12 @@ import threading
 import time
 import traceback
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, wait
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 
-from backend.drill.evaluator import Observation, evaluate, main_result
+from backend.drill.evaluator import Observation, evaluate, judge_window, main_result
 from backend.drill.take import follow_subject, load_take
 from backend.media.sources import LiveCameraSource
 from backend.pose.estimators import PoseCache, create_estimator
@@ -174,6 +174,8 @@ class LiveWorker(QThread):
         self.lock = None
         self.use_measured_height = use_measured_height  # no cadet chosen: judge with the measured height
         self._relock = threading.Event()
+        self._wake = threading.Event()  # a new camera frame or a finished pose
+        self._ui_busy_since = 0.0  # when the window was last given frames it has not drawn yet
         self.cameras = {view: dev for view, dev in cameras.items() if dev.strip()}
         self.position = position
         self.height_cm = height_cm
@@ -182,6 +184,11 @@ class LiveWorker(QThread):
 
     def stop(self) -> None:
         self._stop.set()
+
+    def shown(self) -> None:
+        """The window has drawn the last frames and can take newer ones."""
+        self._ui_busy_since = 0.0
+        self._wake.set()
 
     def relock(self) -> None:
         """Forget the target: the next person in front of the cameras becomes the cadet."""
@@ -206,7 +213,8 @@ class LiveWorker(QThread):
     def run(self) -> None:
         sources: dict[str, LiveCameraSource] = {}
         pool = ThreadPoolExecutor(max_workers=max(len(self.cameras), 1), thread_name_prefix="live-pose")
-        judge = ThreadPoolExecutor(max_workers=1, thread_name_prefix="live-judge")  # rules run beside the camera loop
+        judge = ProcessPoolExecutor(max_workers=1)  # the rules run on another core, never stalling the cameras
+        detector = ThreadPoolExecutor(max_workers=1, thread_name_prefix="live-detect")
         pending = None
         try:
             if not self.cameras:
@@ -216,7 +224,7 @@ class LiveWorker(QThread):
             start = time.monotonic()
             for view, dev in self.cameras.items():
                 device = int(dev) if dev.strip().isdigit() else dev.strip()
-                sources[view] = LiveCameraSource(device, view, clock_start=start, **self.settings.camera_kwargs(view))
+                sources[view] = LiveCameraSource(device, view, clock_start=start, on_frame=self._wake.set, **self.settings.camera_kwargs(view))
             self.status.emit(f"Live: {', '.join(sources)}")
             lock = self.lock = self._make_lock() if self.settings.lock_target else None
             from backend.calibration.ground_plane import GroundPlaneMapper
@@ -231,40 +239,55 @@ class LiveWorker(QThread):
             smoothers = {view: PoseSmoother() for view in sources}  # steady live skeleton
             # run the person detector only every few frames per camera (RTMPose only)
             make = getattr(estimator, "new_tracker", None)
-            runners = {view: (make(self.settings.live_detect_every) if make else estimator) for view in sources}
+            every = self.settings.live_detect_every
+            runners = {
+                view: make(every, detector, phase=i * every // len(sources)) if make else estimator
+                for i, view in enumerate(sources)
+            }
+
+            def work(view, frame):
+                found = runners[view](frame.image)
+                if lock is None:
+                    return found, None
+                return found, lock.select(view, frame.image, found, frame.timestamp)
+
+            running: dict[str, tuple] = {}  # view -> (frame, future): each camera goes at its own pace
+            outbox: dict[str, tuple] = {}  # newest result per camera, waiting for the window
             while not self._stop.is_set():
-                shown = {}
-                latest = {view: src.latest() for view, src in sources.items()}
-                latest = {view: frame for view, frame in latest.items() if frame is not None}
-                # estimate every camera's newest frame at the same time
+                self._wake.wait(0.05)
+                self._wake.clear()
                 if self._relock.is_set() and lock is not None:
                     self._relock.clear()
+                    wait([future for _, future in running.values()])
+                    running.clear()
                     lock.reset()
                     ruler.reset()
                     last_box.clear()
 
-                def work(kv):
-                    view, frame = kv
-                    found = runners[view](frame.image)
-                    if lock is None:
-                        return found, None
-                    return found, lock.select(view, frame.image, found, frame.timestamp)
-
-                poses = dict(zip(latest, pool.map(work, latest.items())))
-                for view, frame in latest.items():
+                done = [view for view, (_, future) in running.items() if future.done()]
+                for view in done:
+                    frame, future = running.pop(view)
+                    found, chosen = future.result()
                     seen = last_box.get(view)
                     # follow the same cadet; re-pick only after 1 s out of view
                     previous = seen[1] if seen and frame.timestamp - seen[0] < 1.0 else None
-                    found, chosen = poses[view]
                     subject = chosen if lock is not None else follow_subject(found, previous)
                     if subject is not None:
                         last_box[view] = (frame.timestamp, subject.bbox)
                         history.append(Observation(frame.timestamp, view, subject))  # raw pose for measuring
                         ruler.add(view, subject, frame.image.shape)
                         subject = smoothers[view](subject, frame.timestamp)  # smoothed pose for drawing
-                    shown[view] = (frame.image, subject)
-                if shown:
-                    self.frames.emit(shown)
+                    outbox[view] = (frame.image, subject)
+                for view, src in sources.items():  # hand each free camera its newest frame
+                    if view not in running and (frame := src.latest()) is not None:
+                        future = pool.submit(work, view, frame)
+                        running[view] = (frame, future)
+                        future.add_done_callback(lambda _: self._wake.set())
+                # never queue frames behind a busy window: that would show the past
+                if outbox and time.monotonic() - self._ui_busy_since > 0.25:
+                    self._ui_busy_since = time.monotonic()
+                    self.frames.emit(outbox)
+                    outbox = {}
                 if lock is not None and now_status_due(self):
                     text = f"Live: {', '.join(sources)} · {lock.status()}"
                     measured = ruler.height_cm()
@@ -283,18 +306,15 @@ class LiveWorker(QThread):
                         pending = None
                 if pending is None and now - last_eval >= self.EVAL_EVERY_S and history:
                     last_eval = now
-                    window = list(history)
-                    pending = judge.submit(lambda w=window: main_result(
-                        evaluate(w, self.position, self.height_cm, self.settings.paces_per_min), self.position))
-                if not shown:
-                    time.sleep(0.01)
+                    pending = judge.submit(judge_window, list(history), self.position, self.height_cm, self.settings.paces_per_min)
         except Exception as exc:
             traceback.print_exc()
             logging.getLogger(__name__).exception("Live mode stopped with an error")
             self.failed.emit(f"{type(exc).__name__}: {exc}")
         finally:
             pool.shutdown(wait=True)
-            judge.shutdown(wait=True)
+            detector.shutdown(wait=True)
+            judge.shutdown(wait=True, cancel_futures=True)
             # release all cameras at once: DirectShow takes about a second per camera
             closers = [threading.Thread(target=src.close, daemon=True) for src in sources.values()]
             for c in closers:

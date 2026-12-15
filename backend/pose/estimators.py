@@ -16,6 +16,7 @@ import hashlib
 import json
 import logging
 import threading
+from concurrent.futures import Executor, Future
 from pathlib import Path
 from typing import Protocol
 
@@ -145,10 +146,12 @@ class RtmPoseEstimator:
                 # the detector's NMS/TopK part is not supported by TensorRT: leave it to CUDA
                 "trt_op_types_to_exclude": "TopK,NonMaxSuppression,NonZero,Loop,If",
             }  # fmt: skip
+            quiet = ort.SessionOptions()
+            quiet.log_severity_level = 3  # TensorRT prints shape warnings on every detector run
             sessions = {}
             for name, net in (("det", self.model.det_model), ("pose", self.model.pose_model)):
                 path = getattr(net, "onnx_model", None) or net.session._model_path
-                sessions[name] = ort.InferenceSession(path, providers=[("TensorrtExecutionProvider", options), "CUDAExecutionProvider"])
+                sessions[name] = ort.InferenceSession(path, quiet, providers=[("TensorrtExecutionProvider", options), "CUDAExecutionProvider"])
             self.model.det_model.session = _Serialised(sessions["det"])
             self.model.pose_model.session = _Serialised(sessions["pose"])
             return True
@@ -170,8 +173,8 @@ class RtmPoseEstimator:
             poses.append(Pose(pts, "halpe26", bbox, float(np.mean(sc))))
         return poses
 
-    def new_tracker(self, detect_every: int = 4) -> "BoxTracker":
-        return BoxTracker(self, detect_every)
+    def new_tracker(self, detect_every: int = 4, background: Executor | None = None, phase: int = 0) -> "BoxTracker":
+        return BoxTracker(self, detect_every, background, phase)
 
 
 class BoxTracker:
@@ -181,24 +184,39 @@ class BoxTracker:
     pose network runs. A detection is forced when nobody is tracked or the tracked skeleton
     turns unreliable (e.g. the person left or moved fast), and a new person appears within
     ``detect_every`` frames.
+
+    With ``background`` (an executor) the periodic detection runs beside the pose network, so no
+    frame waits for it; its boxes are used by the first frame processed after it finishes.
+    ``phase`` offsets cameras from each other so their detections do not coincide.
     """
 
     MARGIN = 1.25  # box = skeleton extent grown by this factor
     MIN_SCORE = 0.35
 
-    def __init__(self, estimator: RtmPoseEstimator, detect_every: int = 4) -> None:
+    def __init__(self, estimator: RtmPoseEstimator, detect_every: int = 4, background: Executor | None = None, phase: int = 0) -> None:
         self.est = estimator
         self.every = max(1, detect_every)
         self.boxes: np.ndarray | None = None
-        self.count = 0
+        self.count = phase
+        self.background = background
+        self.pending: Future | None = None
         self.last_detected = False
 
     def __call__(self, image: np.ndarray) -> list[Pose]:
         model = self.est.model
-        detect = self.boxes is None or len(self.boxes) == 0 or self.count % self.every == 0
+        lost = self.boxes is None or len(self.boxes) == 0
+        due = self.count % self.every == 0
         self.count += 1
-        boxes = model.det_model(image) if detect else self.boxes
-        self.last_detected = detect
+        if lost or (due and self.background is None):
+            boxes, self.pending = model.det_model(image), None  # nobody tracked: wait for the detector
+            self.last_detected = True
+        else:
+            boxes, self.last_detected = self.boxes, False
+            if self.pending is not None and self.pending.done():
+                boxes, self.pending = self._merge(self.pending.result(), self.boxes), None
+                self.last_detected = True
+            if due and self.pending is None:
+                self.pending = self.background.submit(model.det_model, image)
         if boxes is None or len(boxes) == 0:
             self.boxes = None
             return []
@@ -214,6 +232,24 @@ class BoxTracker:
             nxt.append([max(0, cx - bw / 2), max(0, cy - bh / 2), min(w - 1, cx + bw / 2), min(h - 1, cy + bh / 2)])
         self.boxes = np.array(nxt, dtype=np.float32) if len(nxt) == len(poses) else None
         return poses
+
+    @staticmethod
+    def _merge(detected, tracked: np.ndarray):
+        """A background detection is a frame or two old: where it sees someone already tracked,
+        keep the fresher tracked box; take its boxes for newcomers; drop what it no longer sees."""
+        out = []
+        for box in [] if detected is None else detected:
+            best = max(tracked, key=lambda t: _iou(box, t))
+            out.append(best if _iou(box, best) > 0.3 else box[:4])
+        return np.array(out, dtype=np.float32)
+
+
+def _iou(a, b) -> float:
+    x0, y0 = max(a[0], b[0]), max(a[1], b[1])
+    x1, y1 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0.0, x1 - x0) * max(0.0, y1 - y0)
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
 
 
 def create_estimator(kind: str = "auto", **kwargs) -> PoseEstimator:

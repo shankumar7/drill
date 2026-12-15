@@ -1,3 +1,5 @@
+import threading
+
 import numpy as np
 
 from backend.pose.estimators import PoseCache
@@ -80,3 +82,50 @@ def test_tensorrt_sessions_run_one_at_a_time():
     for t in threads:
         t.join()
     assert Session.peak == 1
+
+
+def test_background_detection_never_holds_up_a_frame():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from backend.pose.estimators import BoxTracker, RtmPoseEstimator
+
+    release = threading.Event()
+
+    class SlowDetector:
+        calls = 0
+        boxes = [[10, 10, 90, 190]]
+
+        def det_model(self, image):
+            self.calls += 1
+            if self.calls > 1:
+                release.wait(5)  # still running while more frames arrive
+            return np.array(self.boxes, dtype=np.float32)
+
+        def pose_model(self, image, bboxes):
+            kp = np.array([[[20 + i, 30 + i] for i in range(26)]] * len(bboxes), dtype=np.float32)
+            return kp, np.full((len(bboxes), 26), 0.9, dtype=np.float32)
+
+    est = RtmPoseEstimator.__new__(RtmPoseEstimator)
+    est.model = SlowDetector()
+    image = np.zeros((200, 100, 3), dtype=np.uint8)
+    with ThreadPoolExecutor(max_workers=1) as background:
+        tracker = BoxTracker(est, detect_every=2, background=background)
+        assert len(tracker(image)) == 1  # nobody tracked yet: this one waits
+        est.model.boxes = [[10, 10, 90, 190], [0, 0, 5, 5]]  # someone new walks in
+        for _ in range(4):
+            assert len(tracker(image)) == 1 and not tracker.last_detected
+        release.set()
+        tracker.pending.result(5)
+        tracker(image)
+        assert tracker.last_detected and len(tracker.boxes) == 2
+
+
+def test_live_scoring_can_run_in_another_process():
+    import pickle
+
+    from backend.drill.evaluator import judge_window
+    from backend.drill.rules import Position
+
+    call = (judge_window, [], Position.SAVDHAN, 170.0, 120.0)
+    function, *args = pickle.loads(pickle.dumps(call))
+    assert function(*args) is None

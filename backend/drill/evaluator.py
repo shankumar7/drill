@@ -307,3 +307,9 @@ def main_result(results: list[PositionResult], expected: Position | None) -> Pos
         return None
     matching = [r for r in results if expected is None or (r.detected is not None and compatible(expected, r.detected))]
     return max(matching or results, key=lambda r: r.hold.duration)
+
+
+def judge_window(observations: list, expected, height_cm: float, paces_per_min: float):
+    """The result for a stretch of live footage. A plain function so it can run in another process:
+    scoring is pure Python, and in a thread it would stall the camera threads for ~0.1 s each time."""
+    return main_result(evaluate(observations, expected, height_cm, paces_per_min), expected)

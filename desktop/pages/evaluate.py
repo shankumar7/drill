@@ -490,6 +490,8 @@ class EvaluatePage(QWidget):
                 drawn = overlay.draw(image, pose, statuses, label)
                 self.last_frames[view] = drawn
                 self.tiles[view].show_frame(drawn)
+        if self.live is not None:
+            self.live.shown()
 
     def _on_live_failed(self, message: str) -> None:
         retire(self.live)  # the thread is still shutting down when this arrives
