@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QHBoxLayout,
@@ -116,6 +117,11 @@ class EvaluatePage(QWidget):
         self.relock_btn.setToolTip("Live: forget the locked cadet; the next person in front of the cameras is learned")
         self.relock_btn.clicked.connect(self.relock_target)
         bar.addWidget(self.relock_btn, alignment=Qt.AlignmentFlag.AlignBottom)
+        self.signal_box = QCheckBox("Lock by hand signal")
+        self.signal_box.setToolTip("Live: evaluate the person who raises one hand above the head, then the other")
+        self.signal_box.setChecked(self.settings.gesture_lock)
+        self.signal_box.toggled.connect(self._signal_toggled)
+        bar.addWidget(self.signal_box, alignment=Qt.AlignmentFlag.AlignBottom)
         root.addLayout(bar)
 
         self.progress = QProgressBar()
@@ -448,10 +454,20 @@ class EvaluatePage(QWidget):
                 images.append(decoded)
         return images
 
+    def _signal_toggled(self, on: bool) -> None:
+        self.settings.gesture_lock = on
+        try:
+            self.settings.save()
+        except OSError:
+            pass
+        if self.live is not None:
+            self.progress_label.setText("Hand-signal setting applies the next time live is started")
+
     def relock_target(self) -> None:
         if self.live is not None:
             self.live.relock()
-            self.progress_label.setText("Re-locking: the next person in front of the cameras becomes the cadet")
+            self.progress_label.setText("Re-locking: waiting for the hand signal" if self.settings.gesture_lock
+                                        else "Re-locking: the next person in front of the cameras becomes the cadet")
 
     def _toggle_live(self) -> None:
         if self.live is not None:

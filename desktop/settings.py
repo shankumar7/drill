@@ -50,6 +50,7 @@ class Settings:
     record_resolution: str = "1280x720"
     record_fps: int = 30
     lock_target: bool = True  # live: follow only the enrolled cadet (face + body), in every camera
+    gesture_lock: bool = True  # live: the cadet to evaluate raises one hand, then the other
     use_tensorrt: bool = True  # RTMPose through TensorRT FP16 (falls back to CUDA if unavailable)
     camera_hfov: float = 70.0  # horizontal field of view of the cameras (degrees), for height measurement
     live_detect_every: int = 4  # live: run the person detector every N frames (1 = every frame)

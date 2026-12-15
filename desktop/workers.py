@@ -204,7 +204,8 @@ class LiveWorker(QThread):
         from backend.calibration.ground_plane import GroundPlaneMapper
 
         floors = {v: GroundPlaneMapper.load(data_dir() / "calibration" / f"{v}.yaml") for v in self.cameras}
-        lock = TargetLock(faces, floors)
+        view = "front" if "front" in self.cameras else next(iter(self.cameras))
+        lock = TargetLock(faces, floors, signal_view=view if self.settings.gesture_lock else None)
         for photo in self.portraits:
             if lock.enrol_from_photo(photo):
                 break

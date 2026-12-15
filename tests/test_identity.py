@@ -153,3 +153,43 @@ def test_floor_position_picks_the_same_cadet_in_an_uncalibrated_looking_angle():
 
 def test_floor_matching_needs_two_calibrated_cameras():
     assert TargetLock(floors={"front": _Floor(0)}).floors == {}
+
+
+def signalling(cx: float, hand: str | None, **shape) -> Pose:
+    pose = person(cx, **shape)
+    if hand:
+        pose.keypoints[HALPE26.index(f"{hand}_wrist"), 1] = 80.0  # above the head
+    return pose
+
+
+def test_only_the_person_who_raises_both_hands_in_turn_is_locked():
+    lock = TargetLock(signal_view="front")
+    t = 0.0
+
+    def step(hand, seconds, view="front"):
+        nonlocal t
+        out = []
+        for _ in range(int(seconds / 0.1)):
+            out.append(lock.select(view, IMG, [person(420, **OTHER), signalling(200, hand, **TARGET)], t))
+            t += 0.1
+        return out
+
+    assert not any(step(None, 2))  # standing there is not enough
+    assert not any(step("right", 1.5))  # one hand (e.g. a salute) is not enough
+    assert "OTHER" in lock.status()
+    assert not any(step(None, 0.5))
+    chosen = [p for p in step("left", 1) if p is not None]
+    assert chosen and all(p.bbox[0] < 300 for p in chosen)
+    step(None, 1.5)
+    assert lock.enrolled
+    lock.reset()
+    assert not any(step(None, 1)) and not lock.enrolled  # re-lock asks for the signal again
+
+
+def test_hand_signal_copes_with_people_listed_in_any_order():
+    from backend.identity.gesture import HandSignal
+
+    signal, people = HandSignal(), [person(200), person(420), person(600)]
+    for i in range(6):
+        assert signal.update(people[::-1] if i % 2 else people, i * 0.1) is None
+    assert len(signal.people) == 3

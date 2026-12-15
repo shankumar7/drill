@@ -21,6 +21,7 @@ import numpy as np
 from backend.drill.take import _dedupe, _match_cost
 from backend.identity import body
 from backend.identity.face import FaceEngine
+from backend.identity.gesture import HandSignal
 from backend.pose.skeleton import Pose
 
 # set from measured pairs on the drill footage (different people p99 0.49, same person median 0.7+)
@@ -61,7 +62,11 @@ class _View:
 
 
 class TargetLock:
-    def __init__(self, faces: FaceEngine | None = None, floors: dict | None = None) -> None:
+    def __init__(self, faces: FaceEngine | None = None, floors: dict | None = None, signal_view: str | None = None) -> None:
+        # camera that watches for the hand signal; None: the person who steps in front is learned
+        self.signal_view = signal_view
+        self.signal = HandSignal() if signal_view else None
+        self._signalled = False
         self.faces = faces if faces is not None and faces.available else None
         self._mutex = threading.RLock()
         self.face_gallery: list[np.ndarray] = []
@@ -117,6 +122,9 @@ class TargetLock:
             self.enrolled = False
             self._enrol_view, self._enrol_samples = None, 0
             self.views = {}
+            self._signalled = False
+            if self.signal is not None:
+                self.signal = HandSignal()
 
     def enrol_from_photo(self, image_bgr: np.ndarray) -> bool:
         """Learn the target's face from a portrait (e.g. the cadet's registration photo)."""
@@ -127,17 +135,23 @@ class TargetLock:
             return False
         with self._mutex:
             self.face_gallery = [found[0]]
-            self.enrolled = True
+            self.enrolled = self.signal is None  # with the hand signal, he still has to give it
         return True
 
     def status(self) -> str:
         if not self.enrolled:
+            if self.signal is not None and not self._signalled:
+                if self.signal.started:
+                    return "good - now raise the OTHER hand"
+                return "cadet: raise one hand above your head, then the other"
             return "waiting for the cadet"
         modes = [v.mode for v in list(self.views.values())]
         return "target locked" if any(m != "searching" for m in modes) else "searching for the cadet"
 
     def camera_mode(self, view: str) -> str:
         """For the camera tile: how this camera has the cadet (face / body / position), or searching."""
+        if not self.enrolled and self.signal is not None and not self._signalled and view == self.signal_view:
+            return "raise the OTHER hand" if self.signal.started else "raise one hand"
         st = self.views.get(view)
         return "searching" if st is None or st.mode == "searching" else f"locked ({st.mode})"
 
@@ -216,6 +230,12 @@ class TargetLock:
                 best = min(cands, key=lambda p: _match_cost(st.last_bbox, p))
                 if _match_cost(st.last_bbox, best) < 1.0:
                     tracked = best
+            if not self.enrolled and self.signal is not None and not self._signalled:
+                if view != self.signal_view or (signaller := self.signal.update(cands, t)) is None:
+                    return None  # nobody is followed or scored until someone gives the signal
+                self._signalled, self._enrol_view = True, view
+                st.last_bbox, st.last_t = signaller.bbox.copy(), t
+                tracked = signaller
             if not self.enrolled:
                 chosen = self._auto_enrol(view, image, cands, tracked, st, t)
                 if chosen is not None:
@@ -329,6 +349,13 @@ class TargetLock:
             st.last_bbox, st.last_t, st.verified_t, st.mode = chosen.bbox.copy(), t, t, "position"
             return chosen
         pose = tracked
+        if pose is None and self.signal is not None:
+            # lost while being learned: never swap to whoever is nearest, ask for the signal again
+            with self._mutex:
+                self._signalled, self._enrol_view, self._enrol_samples = False, None, 0
+                self.body_gallery = []
+            st.last_bbox, st.mode = None, "searching"
+            return None
         if pose is None:
             pose = max(cands, key=lambda p: p.bbox[3] - p.bbox[1])
             with self._mutex:
