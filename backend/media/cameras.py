@@ -24,10 +24,22 @@ def parse_device(device: str) -> int | str:
     return int(device) if device.isdigit() else device
 
 
+# every place that opens a camera asks for the same size, so live pictures match the calibration
+# (and the placement plan, which assumes 16:9). A camera that cannot do it gives its nearest size.
+CAPTURE_SIZE = (1280, 720)
+
+
+def request_capture_size(cap: cv2.VideoCapture) -> None:
+    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))  # uncompressed 720p is too slow over USB 2
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAPTURE_SIZE[0])
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAPTURE_SIZE[1])
+
+
 def open_capture(device: int | str) -> cv2.VideoCapture:
     if isinstance(device, int):
         cap = cv2.VideoCapture(device, cv2.CAP_DSHOW)  # Windows DirectShow: fast start, no MSMF delay
         if cap.isOpened():
+            request_capture_size(cap)
             return cap
     return cv2.VideoCapture(device)
 

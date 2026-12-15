@@ -72,3 +72,26 @@ def test_cameras_page_swaps_roles(tmp_path, monkeypatch):
     assert settings.cameras["front"] == "1" and settings.cameras["side"] == "0"
     assert Settings.load().cameras["front"] == "1"  # persisted
     page.shutdown()
+
+
+def test_usb_cameras_are_asked_for_720p_and_files_are_left_alone(monkeypatch):
+    from backend.media import cameras
+
+    asked = []
+
+    class Capture:
+        def __init__(self, *args):
+            self.settings = {}
+            asked.append(self.settings)
+
+        def isOpened(self):  # noqa: N802
+            return True
+
+        def set(self, key, value):
+            self.settings[key] = value
+
+    monkeypatch.setattr(cameras.cv2, "VideoCapture", Capture)
+    cameras.open_capture(0)
+    cameras.open_capture("take.mp4")
+    assert (asked[0][cameras.cv2.CAP_PROP_FRAME_WIDTH], asked[0][cameras.cv2.CAP_PROP_FRAME_HEIGHT]) == (1280, 720)
+    assert asked[1] == {}
