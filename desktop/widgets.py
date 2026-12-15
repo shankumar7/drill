@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
 from desktop.theme import BORDER, MUTED, STATUS_COLOURS, STATUS_LABELS, VERDICT_COLOURS
@@ -25,6 +26,54 @@ def to_pixmap(image_bgr: np.ndarray) -> QPixmap:
     return QPixmap.fromImage(QImage(rgb.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy())
 
 
+LANDSCAPE = 16 / 9
+
+
+class CameraGrid(QWidget):
+    """Camera tiles kept in the shape of their pictures (landscape until one arrives), placed side
+    by side or one above the other, whichever makes the pictures bigger."""
+
+    SPACING = 8
+
+    def __init__(self, tiles: list) -> None:
+        super().__init__()
+        self.tiles = list(tiles)
+        for tile in self.tiles:
+            tile.setParent(self)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(320, 180)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(640, 360)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.arrange()
+
+    def arrange(self) -> None:
+        count, space = len(self.tiles), self.SPACING
+        aspect = next((t.aspect for t in self.tiles if t.aspect), LANDSCAPE)
+        best = (0.0, count)
+        for columns in range(1, count + 1):
+            rows = -(-count // columns)
+            cell_w = (self.width() - (columns - 1) * space) / columns
+            cell_h = (self.height() - (rows - 1) * space) / rows
+            width = min(cell_w, cell_h * aspect)
+            if width > best[0]:
+                best = (width, columns)
+        width, columns = best
+        height = width / aspect
+        rows = -(-count // columns)
+        left = (self.width() - columns * width - (columns - 1) * space) / 2
+        top = (self.height() - rows * height - (rows - 1) * space) / 2
+        for i, tile in enumerate(self.tiles):
+            x = left + (i % columns) * (width + space)
+            y = top + (i // columns) * (height + space)
+            tile.setGeometry(int(x), int(y), int(width), int(height))
+
+
 class CameraTile(QLabel):
     """Shows one camera's frame, scaled to fit, keeping its aspect ratio."""
 
@@ -33,19 +82,28 @@ class CameraTile(QLabel):
         self.title = title
         self._pixmap: QPixmap | None = None
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setMinimumSize(160, 160)
+        self.setMinimumSize(160, 90)
+        self.aspect: float | None = None  # width / height of the last picture
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setStyleSheet(f"background: #20261b; border-radius: 8px; color: {MUTED};")
         self.clear_frame()
 
     def clear_frame(self, text: str | None = None) -> None:
         self._pixmap = None
+        self._set_aspect(None)
         self.setPixmap(QPixmap())
         self.setText(text or f"{self.title.capitalize()} camera\nno video")
 
     def show_frame(self, image_bgr: np.ndarray) -> None:
         self._pixmap = to_pixmap(image_bgr)
+        self._set_aspect(image_bgr.shape[1] / image_bgr.shape[0])
         self._rescale()
+
+    def _set_aspect(self, aspect: float | None) -> None:
+        if aspect != self.aspect:
+            self.aspect = aspect
+            if isinstance(self.parentWidget(), CameraGrid):
+                self.parentWidget().arrange()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)

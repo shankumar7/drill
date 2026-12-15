@@ -5,12 +5,11 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFormLayout,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -26,7 +25,7 @@ from backend.media.recorder import MultiCamRecorder, TakeInfo, free_gb, next_tak
 from backend.store.db import Store
 from desktop.threads import retire
 from desktop.settings import PROJECT_DIR, Settings
-from desktop.widgets import CameraTile
+from desktop.widgets import CameraGrid, CameraTile
 
 # Drill names as used in the shared footage, so new takes sit next to the existing ones.
 DRILLS = (
@@ -127,20 +126,18 @@ class RecordPage(QWidget):
         bar.addWidget(self.status, 1)
         root.addLayout(bar)
 
-        grid = QGridLayout()
-        grid.setSpacing(8)
         self.tiles: dict[str, CameraTile] = {}
         self.tile_info: dict[str, QLabel] = {}
-        for i, role in enumerate(ROLES):
-            box = QVBoxLayout()
-            tile = CameraTile(role)
+        captions = QHBoxLayout()
+        for role in ROLES:
+            self.tiles[role] = CameraTile(role)
             info = QLabel(f"{role.capitalize()}: {settings.cameras.get(role) or 'not assigned'}")
             info.setObjectName("Muted")
-            box.addWidget(tile, 1)
-            box.addWidget(info)
-            grid.addLayout(box, i // 2, i % 2)
-            self.tiles[role], self.tile_info[role] = tile, info
-        root.addLayout(grid, 1)
+            info.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            captions.addWidget(info, 1)
+            self.tile_info[role] = info
+        root.addWidget(CameraGrid(list(self.tiles.values())), 1)
+        root.addLayout(captions)
 
         self.timer = QTimer(self)
         self.timer.setInterval(66)

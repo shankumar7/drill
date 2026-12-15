@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 from backend.media.cameras import ROLES, ROTATIONS, detect_usb_cameras, open_capture, orient, parse_device, validate_roles
 from desktop.threads import retire
 from desktop.settings import Settings
-from desktop.widgets import CameraTile
+from desktop.widgets import CameraGrid, CameraTile
 
 
 class DetectWorker(QThread):
@@ -93,9 +93,9 @@ class CameraCard(QFrame):
         title.addWidget(remove)
         layout.addLayout(title)
         self.tile = CameraTile(device)
-        self.tile.setMinimumSize(220, 160)
+        self.tile.setMinimumSize(220, 124)
         self.tile.clear_frame("Waiting for picture…")
-        layout.addWidget(self.tile, 1)
+        layout.addWidget(CameraGrid([self.tile]), 1)
         row = QHBoxLayout()
         self.role = QComboBox()
         self.role.addItem("Not used", "")

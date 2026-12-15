@@ -9,7 +9,6 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -31,7 +30,7 @@ from desktop import overlay
 from desktop.threads import retire
 from desktop.report import build_html, write_pdf
 from desktop.settings import Settings
-from desktop.widgets import CameraTile, CoachPanel, RuleTable, ScoreBadge, coaching_html, rule_rows
+from desktop.widgets import CameraGrid, CameraTile, CoachPanel, RuleTable, ScoreBadge, coaching_html, rule_rows
 from desktop.workers import CoachWorker, LiveWorker, TakeWorker
 
 VIEWS = ("front", "side")
@@ -130,12 +129,8 @@ class EvaluatePage(QWidget):
         left = QWidget()
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(0, 0, 0, 0)
-        grid = QGridLayout()
-        grid.setSpacing(8)
         self.tiles = {v: CameraTile(v) for v in VIEWS}
-        for i, v in enumerate(VIEWS):
-            grid.addWidget(self.tiles[v], i // 2, i % 2)
-        left_layout.addLayout(grid, 1)
+        left_layout.addWidget(CameraGrid(list(self.tiles.values())), 1)
         playback = QHBoxLayout()
         self.play_btn = QPushButton("▶  Play")
         self.play_btn.clicked.connect(self._toggle_play)
