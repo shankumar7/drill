@@ -116,7 +116,7 @@ class IdleLive(QtCore.QObject):
     status = QtCore.Signal(str)
     failed = QtCore.Signal(str)
 
-    def __init__(self, *args):
+    def __init__(self, *args, **kwargs):
         super().__init__()
 
     def start(self):
@@ -166,7 +166,7 @@ def test_live_mode_follows_the_drill_choice_without_restarting(app, tmp_path, mo
         status = Signal(str)
         failed = Signal(str)
 
-        def __init__(self, cameras, position, *args):
+        def __init__(self, cameras, position, *args, **kwargs):
             super().__init__()
             self.judging, self.stopped = [position], False
             started.append(self)
@@ -271,7 +271,7 @@ def test_start_stays_disabled_until_the_old_live_worker_has_released_the_cameras
         status = Signal(str)
         failed = Signal(str)
 
-        def __init__(self, *args):
+        def __init__(self, *args, **kwargs):
             super().__init__()
 
         def run(self):
@@ -327,7 +327,7 @@ def test_a_take_is_one_click_to_start_and_one_to_stop(app, tmp_path, monkeypatch
         out.release()
 
     class NoPopUps:
-        def __init__(self, *args):
+        def __init__(self, *args, **kwargs):
             raise AssertionError("recording a take must not open a pop-up")
 
         question = information = warning = critical = __init__

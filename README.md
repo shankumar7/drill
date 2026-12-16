@@ -55,6 +55,10 @@ The app opens on the **Dashboard**. The sidebar (with the SDD, MCEME logo and th
 | **Calibration** | (Where to put the cameras, with exact distances: [docs/camera_placement.svg](docs/camera_placement.svg).) Once after mounting the cameras: put four markers at the corners of a measured rectangle on the parade ground, then click them in each camera's image (front-right, front-left, rear-left, rear-right). |
 | **Settings** | Five tabs. **General:** instructor and unit (printed on reports). **Evaluation:** pass mark (default 80), default cadet height, quick-march standard (unit 120, recruits 135, rifle units 140, NCC boys 116, NCC girls 110 paces/min). **Pose model:** model, RTMPose accuracy (balanced / most accurate / fastest), YOLO weights, GPU or CPU; a change reloads the model in the background. **Recording & photos:** recordings folder, resolution, frame rate, and whether both cadet photos are required. **Data & system:** open the data folder, back up data to a .zip, and GPU / CUDA / ONNX Runtime / disk information. Unsaved changes are marked, *Undo changes* and *Restore defaults* are available, Ctrl+S saves, and leaving the page with unsaved changes asks first. |
 
+### Phone camera
+
+An Android phone can be the one camera: see [docs/PHONE.md](docs/PHONE.md), which also lists what a single camera can and cannot judge.
+
 ### Cameras and switching roles
 
 The **Cameras** page decides which physical camera plays which role.

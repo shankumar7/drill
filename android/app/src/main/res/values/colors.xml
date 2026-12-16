@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same colours as desktop/theme.py -->
+<resources>
+    <color name="olive">#4B5D2A</color>
+    <color name="olive_dark">#36431E</color>
+    <color name="sand">#E8E1CF</color>
+    <color name="ink">#1D2318</color>
+    <color name="panel">#F6F4EE</color>
+    <color name="border">#D4CCB6</color>
+    <color name="muted">#6B6F63</color>
+    <color name="tile">#20261B</color>
+    <color name="pass">#2E7D32</color>
+    <color name="warn">#B7791F</color>
+    <color name="fail">#C62828</color>
+    <color name="grey">#8A8F84</color>
+    <color name="danger">#B3261E</color>
+</resources>

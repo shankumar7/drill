@@ -26,6 +26,7 @@ from backend.drill.evaluator import PositionResult, compatible
 from backend.drill.rules import POSITION_TITLES, Position
 from backend.store.db import Store
 from desktop import overlay
+from desktop.phone import PhoneBridge, bones_of
 from desktop.threads import retire
 from desktop.report import build_html, write_pdf
 from desktop.settings import Settings
@@ -46,11 +47,13 @@ class EvaluatePage(QWidget):
         self.settings = settings
         self.result: PositionResult | None = None
         self.live: LiveWorker | None = None
+        self.phone: PhoneBridge | None = None  # the phone app's server, while switched on
+        self.phone_view: str | None = None  # "front" or "side" while the phone is the camera
         self.coaching = None
         self.coach_worker: CoachWorker | None = None
         self.last_frames: dict = {}
         self._build()
-        for keys, action in (("Ctrl+E", self._toggle_live), ("Ctrl+S", self._save), ("Ctrl+P", self._export_pdf)):
+        for keys, action in (("Ctrl+E", lambda: self._toggle_live()), ("Ctrl+S", self._save), ("Ctrl+P", self._export_pdf)):
             shortcut = QShortcut(QKeySequence(keys), self)
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             shortcut.activated.connect(action)
@@ -62,7 +65,20 @@ class EvaluatePage(QWidget):
         root.setContentsMargins(20, 16, 20, 16)
         title = QLabel(tr('Evaluate'))
         title.setObjectName("PageTitle")
-        root.addWidget(title)
+        head = QHBoxLayout()
+        head.addWidget(title)
+        head.addStretch(1)
+        self.phone_btn = QPushButton(tr('📱 Phone camera'))
+        self.phone_btn.setCheckable(True)
+        self.phone_btn.setToolTip(tr('Use an Android phone as one camera: it connects to this PC over Wi-Fi'))
+        self.phone_btn.toggled.connect(self._phone_toggled)
+        head.addWidget(self.phone_btn)
+        root.addLayout(head)
+        self.phone_label = QLabel("")
+        self.phone_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.phone_label.setStyleSheet("font-weight: 700; font-size: 12pt;")
+        self.phone_label.setVisible(False)
+        root.addWidget(self.phone_label)
 
         bar = QHBoxLayout()
         bar.setSpacing(10)
@@ -85,7 +101,7 @@ class EvaluatePage(QWidget):
         self.run_btn.setObjectName("Primary")
         self.run_btn.setMinimumWidth(160)
         self.run_btn.setToolTip("Ctrl+E")
-        self.run_btn.clicked.connect(self._toggle_live)
+        self.run_btn.clicked.connect(lambda: self._toggle_live())
         start_box = QVBoxLayout()
         cap = QLabel(tr('3. Start'))
         cap.setObjectName("Muted")
@@ -299,14 +315,35 @@ class EvaluatePage(QWidget):
             self.progress_label.setText(tr('Re-locking: waiting for the hand signal') if self.settings.gesture_lock
                                         else tr('Re-locking: the next person in front of the cameras becomes the cadet'))
 
-    def _toggle_live(self) -> None:
+    def _phone_toggled(self, on: bool) -> None:
+        if on:
+            try:
+                self.phone = PhoneBridge(self)
+            except OSError as exc:
+                self.phone_btn.setChecked(False)
+                QMessageBox.warning(self, tr('Phone camera'), tr('The PC cannot listen for the phone: {0}', exc))
+                return
+            self.phone_label.setText(self.phone.description)
+        elif self.phone is not None:
+            if self.live is not None and self.phone_view is not None:
+                self._toggle_live()
+            self.phone.stop()
+            self.phone = None
+        self.phone_label.setVisible(self.phone is not None)
+
+    def start_live(self, phone_view: str) -> None:
+        """Start live with the phone as the only camera."""
+        if self.live is None:
+            self._toggle_live(phone_view)
+
+    def _toggle_live(self, phone_view: str | None = None) -> None:
         if self.live is not None:
             self.live.stop()
             self._release_live(tr('Live stopped'))
             return
         if getattr(self, "_stopping", None) is not None:
             return  # the cameras of the last session are not free yet
-        if not any(dev.strip() for dev in self.settings.cameras.values()):
+        if phone_view is None and not any(dev.strip() for dev in self.settings.cameras.values()):
             if QMessageBox.question(self, tr('No camera set up'), tr('Set up the front and side cameras first. Open the Cameras page now?')) == QMessageBox.StandardButton.Yes:
                 self.open_cameras.emit()
             return
@@ -314,7 +351,10 @@ class EvaluatePage(QWidget):
         self.last_frames = {}
         for tile in self.tiles.values():
             tile.clear_frame()
-        self.live = LiveWorker(self.settings.cameras, self._position(), self._height(), self.settings, self._portraits(), self.cadet_box.currentData() is None)
+        self.phone_view = phone_view
+        cameras = {phone_view: "phone"} if phone_view else self.settings.cameras
+        self.live = LiveWorker(cameras, self._position(), self._height(), self.settings, self._portraits(), self.cadet_box.currentData() is None,
+                               phone=self.phone.hub if phone_view else None)
         self.live.frames.connect(self._on_live_frames)
         self.live.result.connect(lambda r: self._show_result(r))
         self.live.status.connect(self.progress_label.setText)
@@ -336,6 +376,8 @@ class EvaluatePage(QWidget):
                 drawn = overlay.draw(image, pose, statuses, label)
                 self.last_frames[view] = drawn
                 self.tiles[view].show_frame(drawn)
+                if self.phone is not None and self.phone_view == view:
+                    self.phone.hub.set_bones(bones_of(pose, image.shape, statuses))
         if self.live is not None:
             self.live.shown()
 
@@ -373,6 +415,9 @@ class EvaluatePage(QWidget):
         QMessageBox.warning(self, tr('Live cameras'), message)
 
     def shutdown(self) -> None:
+        if self.phone is not None:
+            self.phone.stop()
+            self.phone = None
         if self.live is not None:
             self.live.stop()
             self.live.wait(2000)

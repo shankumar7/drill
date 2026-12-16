@@ -30,3 +30,9 @@ Thumbs.db
 # Portable Ollama for the AI coach (start_ai_coach.ps1)
 tools/ollama/
 .pytest_tmp/
+
+# Android app build output
+android/.gradle/
+android/**/build/
+android/local.properties
+android/.idea/

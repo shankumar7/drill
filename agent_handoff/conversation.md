@@ -284,3 +284,133 @@ Salute rules have measurable features and references marked `standard practice (
 ## Verification boundary
 
 This analysis is based on source paths and current call sites. I did not rerun the test suite, call Ollama, validate an AI response against the guard, or use a physical camera. The conclusions above about acceptance paths and data routing are code-confirmed; user-visible frequency and physical measurement error remain unverified.
+
+## Additional review: voice commands and recording pipeline (2026-12-16)
+
+This section records further source findings from the voice and camera-recording paths. It is a static review; no audio devices, microphones, cameras, or encoder failures were exercised.
+
+### 1. High: Recording shutdown can block forever after the encoder thread exits
+
+**Files:** `backend/media/encoder.py:75-90, 97-109`; `backend/media/recorder.py:129-148, 254-284`
+
+`VideoEncoder.write()` adds frames to a bounded queue and drops new frames when it is full. If ffmpeg exits and `_pump()` gets `BrokenPipeError`/`OSError`, `_pump()` catches it and exits, leaving the queue with no consumer. Later `release()` performs a blocking `queue.put(None)` with no timeout before joining the pump thread.
+
+**Trigger:** ffmpeg fails during recording, and the camera thread has filled the 90-frame queue before the operator presses Stop. `release()` blocks forever waiting for queue space that can never appear. `MultiCamRecorder.stop()` calls each camera's `end()` synchronously, so the Record page's Stop action and shutdown path can hang.
+
+**Confidence:** Deadlock path confirmed from queue producer/consumer code; encoder failure and a full queue were not induced.
+
+**Suggested fix:** Make release failure-safe: use a nonblocking/sentinel-with-timeout strategy, detect a dead pump/process, and ensure stop can terminate the child and unblock the queue. Report failed output instead of waiting indefinitely.
+
+### 2. Medium: Dropped encoder frames are counted as written and shorten the video timeline
+
+**Files:** `backend/media/encoder.py:75-80`; `backend/media/recorder.py:169-177, 129-148, 286-308`
+
+When the encoder queue is full, `VideoEncoder.write()` drops a frame and increments `writer.dropped`. The camera thread nevertheless increments `stats.written` for every call. It therefore believes the output has all frames needed to represent elapsed time and does not repeat/pad the dropped slot. In the final metadata, `frames_written` uses this attempted-write count and omits `stats.dropped`.
+
+**Trigger:** Encoding falls behind for one camera (high resolution/FPS, slow disk, or encoder pressure). That camera's output has fewer actual frames at the fixed FPS, so its playback clock runs shorter than elapsed capture time. If cameras drop different counts, the views drift relative to each other. The CSV records capture times, but the take loader scores the MP4s and does not use that CSV to repair the lost-frame timeline; the MP4 encoder also writes video only, so audio alignment cannot correct it.
+
+**Confidence:** Counting/drop flow is confirmed from source. Actual frequency depends on hardware load and was not measured.
+
+**Suggested fix:** Preserve timeline slots when an encoded frame is dropped (repeat the previous frame or write a timestamped/VFR stream), track accepted/encoded frames separately from attempted frames, and include the real dropped count in `take.json` and the UI.
+
+### 3. Medium: Voice commands can still execute after the operator turns voice off
+
+**Files:** `desktop/voice.py:43-48, 66-97, 168-181`
+
+`RecognitionWorker.stop()` appends a `None` sentinel to the job queue. It does not clear queued utterances or set a cancellation flag. The worker processes every item before the sentinel and can emit `command` signals after `VoiceListener.stop()` has turned off the microphone and returned.
+
+**Trigger:** Whisper/speaker verification is behind the microphone queue when the operator turns voice off. Up to three queued utterances (and the active transcription) can still be recognized and routed through `MainWindow._voice_command()` after the UI says Voice off. This can change the commanded drill or stop live evaluation unexpectedly. If voice is turned back on immediately, the old worker can also overlap the new worker and temporarily retain a second speech model on the GPU.
+
+**Confidence:** Queue order and signal path are confirmed; the exact delay depends on Whisper/model load.
+
+**Suggested fix:** Invalidate a voice-session generation on stop, clear pending utterances, and ignore results from a stopped generation. Wait for or safely cancel the old worker before starting another recognition model.
+
+### 4. Medium: Phrase matching fires on command words inside ordinary or negated speech
+
+**File:** `backend/voice/commands.py:40-68`
+
+The matcher scores every word window and accepts any alias with score at least 0.75. It does not check whether the command is the user's intent, whether it is negated, or whether surrounding words change the meaning. Short aliases such as `stop`, `salute`, and `attention` match exactly inside otherwise ordinary speech.
+
+**Trigger:** The recognizer returns text such as “do not stop yet” or “we will do the salute next.” Normalization leaves the alias as a one-word window; `_best_window()` gives it an exact match and `match_command()` emits halt/salute. `MainWindow._voice_command()` immediately routes it to evaluation.
+
+**Confidence:** The matching path is directly confirmed; speech recognition transcription and real false-activation rate were not tested.
+
+**Suggested fix:** Require a standalone command form or wake phrase, reject negated/quoted contexts, and avoid generic aliases such as `stop` unless the operator intentionally uses them as commands. Show the recognized phrase and require confirmation for commands that stop/change a live evaluation if false activation is unacceptable.
+
+### 5. Medium: Voice enrollment can use speech captured before enrollment was requested
+
+**Files:** `desktop/voice.py:41-45, 50-64, 75-88, 150-154`
+
+The audio queue stores utterance arrays without capture timestamps/session tags. `start_enrollment()` flips `self.enrolling`; the recognition thread checks that flag only when it later dequeues each utterance. It does not discard jobs already queued before the enrollment button was pressed.
+
+**Trigger:** Recognition is busy and the queue contains utterances captured before the instructor starts enrollment. Those older clips are embedded as enrollment samples, potentially mixed with the intended five commands. While enrollment is active, ASR is skipped, so the UI does not show what phrases were used as samples.
+
+**Confidence:** Queue/flag ordering is confirmed by source; occurrence requires backlog and was not run.
+
+**Suggested fix:** Tag submitted audio with a monotonic capture time or session ID and accept only clips captured after enrollment starts. Flush the queue and any in-flight result when enrollment begins; consider requiring a user-visible five-clip capture sequence with per-clip confirmation.
+
+### 6. Low/Medium: “Obey only enrolled voice” accepts any speaker until enrollment exists
+
+**Files:** `desktop/voice.py:83-88`; `desktop/settings.py:66`; `desktop/main_window.py:131-138, 194-207`
+
+Speaker verification runs only when both `voice_lock` is enabled and a profile is already enrolled. With the default lock checkbox enabled but no profile file, the worker skips speaker verification and accepts any speaker's matching phrase. The UI offers an enrollment button but the lock checkbox does not itself refuse commands or clearly change state when there is no profile.
+
+**Trigger:** Voice commands are enabled on a fresh install or after clearing the voice profile, and someone other than the instructor speaks an alias. The checked “Obey only enrolled voice” control does not authenticate that speaker until enrollment completes.
+
+**Confidence:** Confirmed by the condition. The setting comment says “once one is enrolled,” so this may be intended fallback behavior; the gap is that the UI label can imply enforcement before enrollment.
+
+**Suggested fix:** Either block commands while lock is enabled and no profile exists, or make the UI state explicit (“voice lock unavailable—enroll instructor”) and require an intentional unverified mode.
+
+## Scope and confidence
+
+These are code-path findings, not measured field rates. I did not run tests, start voice recognition, call Whisper/ECAPA, or use an encoder/camera. The encoder deadlock requires ffmpeg failure plus a full queue; the voice false-activation and stale-enrollment cases depend on real timing/transcription, while the queue and matching logic that enables them is confirmed.
+
+## Additional review: live window ordering and identity verification (2026-12-16)
+
+This section adds findings from the independent camera completion and identity-verification paths. Source review only; no camera crossing test or live timing test was run.
+
+### 1. Medium: Live scoring can retain out-of-window observations when camera results complete out of timestamp order
+
+**File:** `desktop/workers.py:329, 363`
+
+The worker appends each observation when that camera's inference future completes, then evicts old observations only from the left of the deque. Cameras run independently and can finish out of timestamp order. A delayed result from one camera can therefore be appended after newer observations from the other camera, behind the deque's left edge. The pruning loop stops once the leftmost timestamp is recent enough; an older item farther inside the deque survives and can be scored along with the current six-second window.
+
+**Trigger:** One camera's inference takes longer than the other camera's, for example because its frame needs person detection or GPU execution is delayed. A camera frame captured before the window cutoff then completes after newer frames have already been appended.
+
+**Effect:** The evaluator can combine stale pose evidence with current evidence. This is especially relevant for held-position scoring, where stale evidence can change medians or the detected position. The behavior is not guaranteed to be large, but the deque's timestamp-order assumption is not enforced.
+
+**Confidence:** Append-on-completion and left-only pruning are confirmed from source. I did not force asynchronous completion inversions in a running session.
+
+**Suggested fix:** Prune all observations against the cutoff rather than only popping the left edge, or insert observations in timestamp order. Keep per-view queues if that makes the ordering and bounded-window invariant easier to maintain.
+
+### 2. Medium: A weak face match can keep following the wrong cadet after a crossing
+
+**File:** `backend/identity/lock.py:28-31, 303-316`
+
+The code documents measured different-person face similarity as reaching 0.49 at the 99th percentile, while `FACE_KEEP` is 0.30. During ongoing tracking, `_verify()` returns `True` for every visible face with similarity at least 0.30; it rejects only scores below 0.30. Scores from 0.30 through 0.49 therefore keep the candidate as the target even though they fall in the recorded impostor range. `FACE_ACCEPT` is 0.50, but `_verify()` does not require that stronger threshold to preserve the current tracking candidate.
+
+**Trigger:** Two cadets cross or occlude one another and the pose tracker transfers the bounding box to the other cadet. The replacement face is detected and its embedding scores between 0.30 and 0.49 against the locked gallery.
+
+**Effect:** The identity lock can continue returning the other cadet as the selected subject, so subsequent live scores and any measured height samples can belong to the wrong person. The relatively loose keep threshold may reduce lock dropouts, but it also overlaps the stated different-person score distribution.
+
+**Confidence:** Threshold comparison and the keep behavior are confirmed in source. The actual chance of this crossing scenario on the installed camera/model combination requires field validation.
+
+**Suggested fix:** Treat scores below a threshold validated for low false acceptance as unverified; suppress scoring or require another independent cue (for example body/floor-position agreement) instead of keeping the candidate solely on a weak face match. Measure the false-accept rate on representative cadets before selecting the keep threshold.
+
+### 3. Low: Requested capture resolution is skipped on the camera-backend fallback
+
+**File:** `backend/media/cameras.py:32-45`
+
+For integer USB devices, `open_capture()` requests MJPG and 1280x720 only when the DirectShow capture opens successfully. If DirectShow fails to open, the fallback `cv2.VideoCapture(device)` returns without calling `request_capture_size()`. The fallback may therefore select the backend's default resolution, contrary to the module comment that every camera open requests the same size.
+
+**Trigger:** A USB camera cannot be opened with `CAP_DSHOW` but is available through OpenCV's default backend (for example MSMF), and its default mode is not 1280x720.
+
+**Effect:** Live, calibration, and camera-probe sessions may use a different frame size or pixel format than intended. Calibration records the actual image geometry, but a backend/device mode change between calibration and use can invalidate it; resolution-dependent pose quality and throughput also differ from the documented setup.
+
+**Confidence:** Fallback path is confirmed by source. I did not exercise DirectShow failure or backend negotiation on the target Windows machine.
+
+**Suggested fix:** Apply the same capture-size request to a successfully opened fallback capture and record/check the actual negotiated mode; surface a clear warning when the camera cannot provide the calibrated mode.
+
+## Verification boundary
+
+No files under `data/app` or `data/footage` were accessed. I did not rerun tests, exercise physical cameras, induce inference delays, or measure identity false accepts. These findings are source-confirmed paths with runtime frequency left unverified.

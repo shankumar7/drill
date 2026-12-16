@@ -464,6 +464,15 @@ CATALOG: dict[str, tuple[str, str]] = {
     "Say the commanded position through the speaker in Hindi; with live cameras, then evaluate it": ("चुना हुआ आदेश स्पीकर पर हिंदी में बोलें; लाइव कैमरों पर उसके बाद जाँच शुरू होती है", "Chuna hua hukum speaker par Hindi mein bolo; live camera par uske baad jaanch shuru hoti hai"),
     "No Hindi voice": ("हिंदी आवाज़ नहीं है", "Hindi awaaz nahi hai"),
     "Windows has no Hindi voice yet. Open Settings → Time & language → Speech → Add voices, add Hindi, then press the button again.": ("Windows में अभी हिंदी आवाज़ नहीं है। Settings → Time & language → Speech → Add voices खोलें, Hindi जोड़ें, फिर बटन दोबारा दबाएँ।", "Windows mein abhi Hindi awaaz nahi hai. Settings → Time & language → Speech → Add voices kholo, Hindi jodo, phir button dobara dabao."),
+    # ---------------- phone app
+    "The cameras are still closing, try again.": ("कैमरे अभी बंद हो रहे हैं, फिर कोशिश करें।", "Camera abhi band ho rahe hain, phir try karo."),
+    '📱 Phone camera': ('📱 फ़ोन कैमरा', '📱 Phone camera'),
+    'Use an Android phone as one camera: it connects to this PC over Wi-Fi': ('Android फ़ोन को एक कैमरा बनाएँ: वह Wi-Fi से इस PC से जुड़ता है', 'Android phone ko ek camera banao: woh Wi-Fi se is PC se judta hai'),
+    'Phone camera': ('फ़ोन कैमरा', 'Phone camera'),
+    'The PC cannot listen for the phone: {0}': ('PC फ़ोन के लिए कनेक्शन नहीं खोल सका: {0}', 'PC phone ke liye connection nahi khol saka: {0}'),
+    'Phone app: address {0}, port {1}, code {2}': ('फ़ोन ऐप: पता {0}, पोर्ट {1}, कोड {2}', 'Phone app: address {0}, port {1}, code {2}'),
+    'Nothing to save yet.': ('अभी सेव करने को कुछ नहीं।', 'Abhi save karne ko kuch nahi.'),
+    'The PC cameras are running. Stop live on the PC first.': ('PC के कैमरे चल रहे हैं। पहले PC पर लाइव बंद करें।', 'PC ke camera chal rahe hain. Pehle PC par live band karo.'),
     # ---------------- live-only screen
     "Nothing was recorded.": ("कुछ रिकॉर्ड नहीं हुआ।", "Kuch record nahi hua."),
     '1. Cadet': ('1. कैडेट', '1. Cadet'),

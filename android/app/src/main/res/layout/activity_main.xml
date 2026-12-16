@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:keepScreenOn="true"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/olive_dark"
+        android:gravity="center_vertical"
+        android:padding="10dp">
+
+        <ImageView
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:contentDescription="SDD, MCEME"
+            android:src="@drawable/sdd_logo" />
+
+        <ImageView
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="8dp"
+            android:contentDescription="Military Drill Analysis System"
+            android:src="@drawable/app_logo" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Drill Evaluation"
+                android:textColor="#FFFFFF"
+                android:textSize="19sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="SDD · MCEME"
+                android:textColor="@color/sand"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <LinearLayout android:id="@+id/connectCard" style="@style/Card">
+
+                <TextView style="@style/Caption" android:text="PC address (shown on the PC)" />
+                <EditText android:id="@+id/address" style="@style/Field" android:hint="192.168.1.10" android:inputType="textUri" />
+                <TextView style="@style/Caption" android:text="Code" />
+                <EditText android:id="@+id/code" style="@style/Field" android:hint="6 digits" android:inputType="number" android:maxLength="6" />
+                <androidx.appcompat.widget.AppCompatButton android:id="@+id/connect" style="@style/Action" android:text="Connect to the PC" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/setupCard" style="@style/Card" android:visibility="gone">
+
+                <TextView style="@style/Caption" android:text="1. Cadet" />
+                <Spinner android:id="@+id/cadet" style="@style/Field" />
+                <TextView style="@style/Caption" android:text="2. Drill" />
+                <Spinner android:id="@+id/drill" style="@style/Field" />
+                <TextView style="@style/Caption" android:text="This phone stands" />
+                <Spinner android:id="@+id/view" style="@style/Field" />
+                <androidx.appcompat.widget.AppCompatButton android:id="@+id/start" style="@style/Action" android:text="3. Start live" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:id="@+id/cameraBox"
+                android:layout_width="match_parent"
+                android:layout_height="440dp"
+                android:layout_marginBottom="10dp"
+                android:background="@color/tile">
+
+                <androidx.camera.view.PreviewView
+                    android:id="@+id/preview"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+
+                <in.mceme.drillphone.SkeletonView
+                    android:id="@+id/skeleton"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:textColor="@color/muted" />
+
+            <LinearLayout android:id="@+id/resultCard" style="@style/Card">
+
+                <TextView
+                    android:id="@+id/score"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="–"
+                    android:textSize="44sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/verdict"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/detail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/muted" />
+
+                <TextView
+                    android:id="@+id/corrections"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/save"
+                    style="@style/Action"
+                    android:background="@drawable/button_plain"
+                    android:text="Save to cadet record"
+                    android:textColor="@color/ink" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

@@ -111,6 +111,18 @@ class ModelWarmup(QThread):
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
+_last_status = {}
+
+
+def now_status_due(worker) -> bool:
+    """At most one status line a second."""
+    t = time.monotonic()
+    if t - _last_status.get(id(worker), 0) > 1.0:
+        _last_status[id(worker)] = t
+        return True
+    return False
+
+
 class LiveWorker(QThread):
     """Read live cameras, estimate pose, and re-evaluate the last few seconds."""
 
@@ -124,8 +136,9 @@ class LiveWorker(QThread):
     ONCE_KEEP_S = 2.5  # and may have begun by the time the instructor's word is recognised
     EVAL_EVERY_S = 0.5
 
-    def __init__(self, cameras: dict[str, str], position, height_cm: float, settings: Settings, portraits: list | None = None, use_measured_height: bool = False) -> None:
+    def __init__(self, cameras: dict[str, str], position, height_cm: float, settings: Settings, portraits: list | None = None, use_measured_height: bool = False, phone=None) -> None:
         super().__init__()
+        self.phone = phone  # backend.phone.PhoneHub, for a view whose device is "phone"
         self.portraits = portraits or []  # the cadet's registered photos (BGR): his face is the target
         self.lock = None
         self.use_measured_height = use_measured_height  # no cadet chosen: judge with the measured height
@@ -169,7 +182,9 @@ class LiveWorker(QThread):
         from backend.calibration.ground_plane import GroundPlaneMapper
 
         floors, problems = {}, {}
-        for view in self.cameras:
+        for view, dev in self.cameras.items():
+            if dev == "phone":
+                continue  # a calibration belongs to the PC camera of that role, not to a phone
             mapper = GroundPlaneMapper.load(data_dir() / "calibration" / f"{view}.yaml")
             if not mapper.is_ready:
                 continue
@@ -210,6 +225,9 @@ class LiveWorker(QThread):
             estimator = get_estimator(self.settings)
             start = time.monotonic()
             for view, dev in self.cameras.items():
+                if dev == "phone" and self.phone is not None:
+                    sources[view] = self.phone.source(view, start, on_frame=self._wake.set)
+                    continue
                 device = int(dev) if dev.strip().isdigit() else dev.strip()
                 sources[view] = LiveCameraSource(device, view, clock_start=start, on_frame=self._wake.set, **self.settings.camera_kwargs(view))
             self.status.emit(tr('Live: {0}', ', '.join(sources)))
