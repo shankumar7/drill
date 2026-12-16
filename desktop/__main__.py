@@ -8,7 +8,7 @@ from PySide6.QtCore import QTranslator
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from backend.i18n import language, set_language, t as tr
+from backend.i18n import set_language, t as tr
 from desktop.language_dialog import choose_language
 from desktop.main_window import MainWindow
 from desktop.settings import data_dir
@@ -20,9 +20,8 @@ class _QtButtons(QTranslator):
     """Qt ships no Hindi for its standard dialog buttons."""
 
     def translate(self, context, source, disambiguation=None, n=-1):  # noqa: N802
-        if context == "QPlatformTheme" and language() != "English":
-            return tr(source)
-        return ""
+        # never "": PySide takes that as the translation, which leaves the button blank
+        return tr(source) if context == "QPlatformTheme" else source
 
 
 def main() -> int:

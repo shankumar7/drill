@@ -2,23 +2,26 @@
 
 from __future__ import annotations
 
-from backend.i18n import t as tr
+from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from backend.i18n import language, set_language, t as tr
 from backend.store.db import Store
 from desktop.icons import nav_icon
 from desktop.voice import VoiceListener
@@ -50,6 +53,7 @@ PAGES = (
 class MainWindow(QMainWindow):
     def __init__(self, settings: Settings | None = None, store: Store | None = None, startup=None) -> None:
         super().__init__()
+        self._replaced = False  # set once a window in another language has taken over
         self.settings = settings or Settings.load()
         self.store = store or Store(data_dir() / "drill.db")
         self.setWindowTitle(tr('SDD-MDAS — Military Drill Evaluation · ') + ORG_NAME)
@@ -221,6 +225,8 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(tr('Voice command: {0}', msg), 8000)
 
     def _settings_saved(self) -> None:
+        if self.settings.coach_language != language():
+            QTimer.singleShot(0, self._change_language)  # after the Save button has finished
         self.history.refresh()
         self.record.resolution.setCurrentText(self.settings.record_resolution)
         self.record.fps.setValue(int(self.settings.record_fps))
@@ -231,6 +237,40 @@ class MainWindow(QMainWindow):
             self.warmup.ready.connect(lambda name: self._set_model_status(tr('Pose model ready ({0})', name.split(':')[0])))
             self.warmup.failed.connect(lambda _msg: self._set_model_status(tr('Pose model: will load on first evaluation')))
             self.warmup.start()
+
+    def _change_language(self) -> None:
+        """Every label is written when a window is built, so build a new one in the chosen language."""
+        if self._replaced or self.settings.coach_language == language():
+            return
+        busy = (
+            self.evaluate.live is not None
+            or self.evaluate.result is not None
+            or (self.evaluate.worker is not None and self.evaluate.worker.isRunning())
+            or self.record.recorder is not None
+        )
+        if busy and QMessageBox.question(
+            self, tr('Change language now?'),
+            tr('Running cameras will stop and the evaluation on screen will be cleared. No keeps it until you restart the app.'),
+        ) != QMessageBox.StandardButton.Yes:
+            self.settings_page.status.setText(tr(' Restart the app to change the language.').strip())
+            return
+        listening = self.mic_btn.isChecked()
+        page = self.page_names[self.pages.currentIndex()]
+        self._release()  # microphone and cameras, before the new window wants them
+        set_language(self.settings.coach_language)
+        window = MainWindow(settings=self.settings, store=self.store)
+        window.show_page_named(page)
+        window.settings_page.status.setText(tr('✓ Saved {0:%H:%M}.{1}', datetime.now(), ""))
+        window.setGeometry(self.geometry())
+        window.setWindowState(self.windowState())
+        app = QApplication.instance()
+        # both are kept: destroying a window whose threads are still ending would abort Qt
+        app.drill_windows = [*getattr(app, "drill_windows", []), self, window]
+        self._replaced = True
+        window.show()
+        self.close()
+        if listening:
+            window.mic_btn.setChecked(True)
 
     def _set_model_status(self, text: str) -> None:
         self.model_status = text
@@ -271,15 +311,19 @@ class MainWindow(QMainWindow):
         elif page is self.dashboard:
             self.dashboard.refresh()
 
-    def closeEvent(self, event) -> None:  # noqa: N802
+    def _release(self) -> None:
         self.voice.stop()
         self.warmup.wait(5000)
         self.evaluate.shutdown()
         self.cameras.shutdown()
         self.record.shutdown()
         wait_all()
-        from backend.coach.local_model import stop_started_server
 
-        stop_started_server()  # free the GPU memory the AI coach holds
-        self.store.close()
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if not self._replaced:  # otherwise the new window carries on with the database and AI coach
+            self._release()
+            from backend.coach.local_model import stop_started_server
+
+            stop_started_server()  # free the GPU memory the AI coach holds
+            self.store.close()
         super().closeEvent(event)

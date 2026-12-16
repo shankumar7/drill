@@ -343,7 +343,7 @@ CATALOG: dict[str, tuple[str, str]] = {
     "After every evaluation the coach lists the corrections that lead to a perfect position, most important first, from the précis-based drill cues. With the AI coach on, a language model running on this PC (Ollama, GPU) rewrites them as an instructor's briefing. It only sees the measured facts, never changes a score, and an answer that invents numbers is rejected. Nothing leaves this PC.": ("हर जाँच के बाद कोच प्रेसी के निर्देशों से सही पोज़ीशन के सुधार बताता है, सबसे ज़रूरी पहले। AI कोच चालू होने पर इसी PC पर चलने वाला भाषा मॉडल (Ollama, GPU) उन्हें उस्ताद की तरह लिखता है। वह सिर्फ़ नापे हुए तथ्य देखता है, अंक कभी नहीं बदलता, और मनगढ़ंत संख्या वाला जवाब हटा दिया जाता है। कुछ भी PC से बाहर नहीं जाता।", "Har jaanch ke baad coach précis ke cues se sahi position ke sudhar batata hai, sabse zaroori pehle. AI coach chalu ho to isi PC par chalne wala language model (Ollama, GPU) unhe ustad ki tarah likhta hai. Woh sirf naape hue facts dekhta hai, score kabhi nahi badalta, aur mangadhant number wala jawab hata diya jata hai. Kuch bhi PC se bahar nahi jata."),
     "Use the local AI model to phrase the coaching": ("कोचिंग लिखने के लिए इसी PC का AI मॉडल लें", "Coaching likhne ke liye isi PC ka AI model lo"),
     "Language": ("भाषा", "Bhasha"),
-    "The whole app uses this language from the next start. The AI model phrases English; Hindi and Hinglish use the instructor-written drill cues.": ("अगली बार ऐप खोलने पर पूरा ऐप इस भाषा में होगा। AI मॉडल सिर्फ़ अंग्रेज़ी लिखता है; हिंदी और हिंग्लिश में उस्ताद के लिखे ड्रिल निर्देश आते हैं।", "Agli baar app kholne par poora app is bhasha mein hoga. AI model sirf English likhta hai; Hindi aur Hinglish mein ustad ke likhe drill cues aate hain."),
+    "The whole app switches to this language when you save. The AI model phrases English; Hindi and Hinglish use the instructor-written drill cues.": ("सेव करते ही पूरा ऐप इस भाषा में बदल जाता है। AI मॉडल सिर्फ़ अंग्रेज़ी लिखता है; हिंदी और हिंग्लिश में उस्ताद के लिखे ड्रिल निर्देश आते हैं।", "Save karte hi poora app is bhasha mein badal jaata hai. AI model sirf English likhta hai; Hindi aur Hinglish mein ustad ke likhe drill cues aate hain."),
     " Restart the app to change the language.": (" भाषा बदलने के लिए ऐप दोबारा खोलें।", " Bhasha badalne ke liye app dobara kholo."),
     "Ollama address": ("Ollama पता", "Ollama address"),
     "Test AI coach": ("AI कोच जाँचें", "AI coach test karo"),
@@ -458,6 +458,8 @@ CATALOG: dict[str, tuple[str, str]] = {
     "drill cues (Hinglish)": ("ड्रिल निर्देश (हिंग्लिश)", "drill cues (Hinglish)"),
     "SDD-MDAS · Military Drill Analysis System": ("SDD-MDAS · सैन्य ड्रिल विश्लेषण प्रणाली", "SDD-MDAS · Military Drill Analysis System"),
     "Ask for the language every time the app starts": ("हर बार ऐप खुलने पर भाषा पूछें", "Har baar app khulne par bhasha poochho"),
+    "Change language now?": ("भाषा अभी बदलें?", "Bhasha abhi badlein?"),
+    "Running cameras will stop and the evaluation on screen will be cleared. No keeps it until you restart the app.": ("चल रहे कैमरे बंद होंगे और स्क्रीन की जाँच हट जाएगी। \"नहीं\" चुनने पर ऐप दोबारा खोलने तक भाषा वही रहेगी।", "Chal rahe camera band honge aur screen ki jaanch hat jayegi. \"Nahi\" chunne par app dobara kholne tak bhasha wahi rahegi."),
     # ---------------- positions
     "Savdhan (Attention)": ("सावधान", "Savdhan"),
     "Vishram (Stand at ease)": ("विश्राम", "Vishram"),

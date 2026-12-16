@@ -151,7 +151,7 @@ class SettingsPage(QWidget):
         form.addRow(tr('Language'), self.coach_language)
         self.ask_language = QCheckBox(tr('Ask for the language every time the app starts'))
         form.addRow("", self.ask_language)
-        form.addRow("", self._hint(tr('The whole app uses this language from the next start. The AI model phrases English; Hindi and Hinglish use the instructor-written drill cues.')))
+        form.addRow("", self._hint(tr('The whole app switches to this language when you save. The AI model phrases English; Hindi and Hinglish use the instructor-written drill cues.')))
         self.instructor = QLineEdit()
         self.instructor.setPlaceholderText(tr('e.g. Sub Maj R. Singh'))
         self.unit = QLineEdit()

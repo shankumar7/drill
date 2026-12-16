@@ -128,8 +128,19 @@ language_dialog.LanguageDialog.exec = answer
 
 def run(*args):
     def check():
-        box = QMessageBox(QMessageBox.Icon.Question, "t", "q", QMessageBox.StandardButton.Yes)
-        ok = box.button(QMessageBox.StandardButton.Yes).text() == "\\u0939\\u093e\\u0901"
+        from backend.i18n import set_language
+        wanted = {"English": "&Yes", "Hindi": "\\u0939\\u093e\\u0901", "Hinglish": "Haan"}
+        ok = True
+        for language, yes in wanted.items():
+            set_language(language)
+            S = QMessageBox.StandardButton
+            box = QMessageBox(QMessageBox.Icon.Question, "t", "q", S.Yes | S.No | S.Save | S.Discard | S.Cancel | S.Ok | S.Close)
+            texts = [b.text() for b in box.buttons()]
+            shown = box.button(S.Yes).text()
+            ok = ok and all(t.strip() for t in texts) and (shown == yes or (language == "Hinglish" and "aa" in shown.lower()))
+            print(language, ascii(texts))
+        from backend.coach.local_model import stop_started_server
+        stop_started_server()  # a server this run started would keep the output pipe open
         print("STARTED", ok, flush=True)
         import os; os._exit(0)
     QTimer.singleShot(1500, check)
@@ -151,3 +162,29 @@ def test_the_app_starts_and_translates_dialog_buttons(tmp_path):
     done = subprocess.run([sys.executable, "-c", STARTUP], cwd=root, env=env, capture_output=True, timeout=120)
     out = done.stdout.decode(errors="replace")
     assert "STARTED True" in out, out + done.stderr.decode(errors="replace")[-3000:]
+
+
+def test_saving_a_new_language_switches_the_app_at_once(tmp_path, monkeypatch, hindi):
+    monkeypatch.setenv("DRILLEVAL_HOME", str(tmp_path))
+    from desktop.main_window import MainWindow
+    from desktop.settings import Settings
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    app.drill_windows = []
+    hindi("English")
+    first = MainWindow(settings=Settings())
+    first.show()
+    first.show_page_named("settings")
+    for language, title in (("Hindi", "डैशबोर्ड"), ("English", "Dashboard")):
+        window = app.drill_windows[-1] if app.drill_windows else first
+        page = window.settings_page
+        page.coach_language.setCurrentIndex(page.coach_language.findData(language))
+        page._save()
+        app.processEvents()
+        new = app.drill_windows[-1]
+        assert new is not window and new.isVisible() and not window.isVisible()
+        assert new.nav.button(0).text() == title
+        assert new.pages.currentWidget() is new.settings_page
+        assert new.store.cadets() == [], "the database stays open"
+    app.drill_windows[-1].close()
+    app.processEvents()
