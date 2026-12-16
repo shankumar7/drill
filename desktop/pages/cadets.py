@@ -84,7 +84,7 @@ class PhotoSlot(QWidget):
 
 
 class CadetDialog(QDialog):
-    """Cadet details plus photos from four sides (front/face, left, right, back),
+    """Cadet details plus a front (face) and a side photo,
     taken with any connected camera and stored only on this PC."""
 
     def __init__(self, parent, cadet: Cadet | None = None, default_height: float = 172.0, settings: Settings | None = None) -> None:
@@ -206,10 +206,10 @@ class CadetDialog(QDialog):
             return
         missing = [tr(SIDE_TITLES[s]) for s, slot in self.slots.items() if slot.image is None]
         if missing and self.settings.require_all_photos:
-            QMessageBox.warning(self, tr('Photos required'), tr('Take all four photos first. Missing: {0}.', ', '.join(missing)))
+            QMessageBox.warning(self, tr('Photos required'), tr('Take both photos first. Missing: {0}.', ', '.join(missing)))
             return
         if missing and QMessageBox.question(
-            self, "Photos missing", f"No photo yet for: {', '.join(missing)}.\n\nSave the cadet anyway?"
+            self, tr('Photos missing'), tr('No photo yet for: {0}. Save the cadet anyway?', ', '.join(missing))
         ) != QMessageBox.StandardButton.Yes:  # fmt: skip
             return
         self.accept()

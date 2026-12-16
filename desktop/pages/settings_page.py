@@ -37,12 +37,6 @@ RESOLUTIONS = ("1280x720", "1920x1080", "640x480")
 DEFAULT_RECORDINGS = PROJECT_DIR / "data" / "footage" / "Recordings"
 
 
-def _folder_size_mb(path: Path) -> float:
-    if not path.exists():
-        return 0.0
-    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file()) / 1e6
-
-
 def system_info() -> list[tuple[str, str]]:
     """What the evaluation PC is running on, for the System tab."""
     rows: list[tuple[str, str]] = []
@@ -195,7 +189,7 @@ class SettingsPage(QWidget):
         self.rtm_mode.addItem(tr('Most accurate (slower)'), "performance")
         self.rtm_mode.addItem(tr('Fastest (less accurate)'), "lightweight")
         form.addRow(tr('RTMPose accuracy'), self.rtm_mode)
-        form.addRow(self._hint(tr("Heel and toe points need RTMPose. 'Most accurate' downloads a larger model once and is still real-time on the RTX GPU; recorded takes are re-analysed with the new model.")))
+        form.addRow(self._hint(tr("Heel and toe points need RTMPose. 'Most accurate' downloads a larger model once and is still real-time on the RTX GPU.")))
         self.weights = QComboBox()
         self.weights.setEditable(True)
         self.weights.addItems(["yolo11m-pose.pt", "yolo11l-pose.pt", "yolo11x-pose.pt", "yolo11s-pose.pt", "yolo11n-pose.pt"])
@@ -224,7 +218,7 @@ class SettingsPage(QWidget):
         self.rec_fps.setSuffix(" fps")
         form.addRow(tr('Frame rate'), self.rec_fps)
         form.addRow(self._hint(tr('1280×720 at 30 fps is about 1 GB per camera per 10 minutes. Higher resolution helps the model see feet and hands in squad shots.')))
-        self.require_photos = QCheckBox(tr('Require all four photos (front, left, right, back) to register a cadet'))
+        self.require_photos = QCheckBox(tr('Require the front and side photos to register a cadet'))
         form.addRow(tr('Cadet photos'), self.require_photos)
         return page
 
@@ -302,15 +296,10 @@ class SettingsPage(QWidget):
         backup = QPushButton(tr('Back up data…'))
         backup.setToolTip(tr('Database, cadet photos, calibration and settings in one .zip (pose cache and models are skipped).'))
         backup.clicked.connect(self._backup)
-        self.cache_label = QLabel("")
-        clear = QPushButton(tr('Clear pose cache'))
-        clear.clicked.connect(self._clear_cache)
         tools = QHBoxLayout()
         tools.addWidget(backup)
-        tools.addWidget(clear)
-        tools.addWidget(self.cache_label, 1)
+        tools.addStretch(1)
         form.addRow(tr('Data tools'), tools)
-        form.addRow(self._hint(tr("The pose cache stores the model's results for recorded videos, so a take is analysed only once. Clearing it frees space; takes are re-analysed on their next evaluation.")))
 
         self.info_form = QFormLayout()
         info_box = QWidget()
@@ -446,8 +435,6 @@ class SettingsPage(QWidget):
             label = QLabel(value)
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             self.info_form.addRow(f"{key}:", label)
-        cache = data_dir() / "cache"
-        self.cache_label.setText(tr('Pose cache: {0:.0f} MB', _folder_size_mb(cache)))
 
     def _backup(self) -> None:
         name = f"DrillEval-backup-{datetime.now():%Y%m%d-%H%M}.zip"
@@ -476,18 +463,3 @@ class SettingsPage(QWidget):
             return
         QMessageBox.information(self, tr('Backup'), tr('Saved {0} file(s) to\n{1}', count, path))
 
-    def _clear_cache(self) -> None:
-        cache = data_dir() / "cache"
-        size = _folder_size_mb(cache)
-        if size == 0:
-            QMessageBox.information(self, tr('Pose cache'), tr('The pose cache is already empty.'))
-            return
-        if QMessageBox.question(
-            self, "Clear pose cache",
-            f"Delete {size:.0f} MB of cached pose results?\nResults and cadets are not touched; "
-            "recorded takes are simply analysed again next time.",
-        ) != QMessageBox.StandardButton.Yes:  # fmt: skip
-            return
-        shutil.rmtree(cache, ignore_errors=True)
-        self._refresh_system()
-        self.status.setText(tr('Pose cache cleared.'))

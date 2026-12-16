@@ -193,16 +193,10 @@ class DashboardPage(QWidget):
         gpu = gpu_name()
         assigned = [f"{role} ({dev})" for role, dev in self.settings.cameras.items() if dev.strip()]
         calibrated = sorted(p.stem for p in (data_dir() / "calibration").glob("*.yaml"))
-        model = {"auto": tr('automatic (RTMPose with feet, else YOLO11)'), "rtmpose": tr('RTMPose with feet'), "yolo": "YOLO11"}.get(
-            self.settings.pose_model, self.settings.pose_model
-        )
         ok, warn = "#2e7d32", "#b7791f"
         lines = [
             f"<b>{tr('Processor')}:</b> <span style='color:{(ok if gpu else warn)}'>{gpu or tr('CPU only (slower; standing positions)')}</span>",
-            tr('<b>Pose model:</b> {0}', model),
             f"<b>{tr('Cameras assigned')}:</b> <span style='color:{(ok if assigned else warn)}'>{', '.join(assigned) or tr('none (Cameras page)')}</span>",
             f"<b>{tr('Floor-calibrated')}:</b> <span style='color:{(ok if calibrated else warn)}'>{', '.join(calibrated) or tr('none (needed for height measurement)')}</span>",
-            tr('<b>Quick-march standard:</b> {0:g} paces/min', self.settings.paces_per_min),
-            f"<b>{tr('Data folder')}:</b> <span style='color:{MUTED}'>{data_dir()}</span>",
         ]
         self.system.setText("<br/><br/>".join(lines))

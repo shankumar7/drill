@@ -6,6 +6,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets", reason="Qt system libraries not available")
+QtCore = pytest.importorskip("PySide6.QtCore")
 
 from backend.drill.evaluator import evaluate  # noqa: E402
 from backend.drill.rules import Position  # noqa: E402
@@ -27,9 +28,9 @@ def test_main_window_shows_result_saves_and_exports(app, tmp_path, monkeypatch):
     window.evaluate.refresh_cadets()
     window.evaluate.cadet_box.setCurrentIndex(window.evaluate.cadet_box.findData(cid))
     window.evaluate.position_box.setCurrentIndex(window.evaluate.position_box.findData(Position.SAVDHAN))
-    window.evaluate.take_dir = tmp_path / "Savdhan" / "take_1"
     [result] = evaluate(hold(front(), profile()), Position.SAVDHAN)
-    window.evaluate._show_result(result, n_holds=1)
+    window.evaluate._show_result(result)
+    window.evaluate._show_result(None)  # nothing in view any more: the last result stays, to be saved
     assert window.evaluate.rules.rowCount() == len(result.rules)
     assert window.evaluate.badge.verdict.text() == "PASS"
 
@@ -107,8 +108,38 @@ def test_startup_splash_continues_after_failures_and_timeout(app, tmp_path, monk
     slow.loader.wait(10000)
 
 
+class IdleLive(QtCore.QObject):
+    """Stands in for the camera worker: no test may open this PC's cameras."""
+
+    frames = QtCore.Signal(object)
+    result = QtCore.Signal(object)
+    status = QtCore.Signal(str)
+    failed = QtCore.Signal(str)
+
+    def __init__(self, *args):
+        super().__init__()
+
+    def start(self):
+        pass
+
+    def set_position(self, position):
+        pass
+
+    def stop(self):
+        pass
+
+    def wait(self, ms):
+        return True
+
+    def isRunning(self):  # noqa: N802
+        return False
+
+
 def test_voice_command_switches_drill(app, tmp_path, monkeypatch):
     monkeypatch.setenv("DRILLEVAL_HOME", str(tmp_path))
+    from desktop.pages import evaluate as page_module
+
+    monkeypatch.setattr(page_module, "LiveWorker", IdleLive)
     from desktop.main_window import MainWindow
     from desktop.settings import Settings
 
@@ -157,7 +188,6 @@ def test_live_mode_follows_the_drill_choice_without_restarting(app, tmp_path, mo
 
     monkeypatch.setattr(page_module, "LiveWorker", FakeLive)
     page = page_module.EvaluatePage(Store(tmp_path / "drill.db"), Settings())
-    page.source_box.setCurrentIndex(1)
     page._toggle_live()
     assert not page.cadet_box.isEnabled()
     page.position_box.setCurrentIndex(page.position_box.findData(Position.SALUTE))
@@ -175,7 +205,7 @@ def test_live_mode_follows_the_drill_choice_without_restarting(app, tmp_path, mo
     page._save()
     assert refused and "before starting live" in refused[0] and not page.store.results(cid)
 
-    page.source_box.setCurrentIndex(0)
+    page._toggle_live()
     assert page.live is None and started[0].stopped and page.cadet_box.isEnabled()
     page.store.close()
 
@@ -252,7 +282,6 @@ def test_start_stays_disabled_until_the_old_live_worker_has_released_the_cameras
 
     monkeypatch.setattr(page_module, "LiveWorker", SlowLive)
     page = page_module.EvaluatePage(Store(tmp_path / "drill.db"), Settings())
-    page.source_box.setCurrentIndex(1)
     page._toggle_live()
     old = page.live
     page._toggle_live()  # stop
@@ -264,3 +293,17 @@ def test_start_stays_disabled_until_the_old_live_worker_has_released_the_cameras
     app.processEvents()
     assert page.run_btn.isEnabled() and page.run_btn.text() == "Start live"
     page.store.close()
+
+
+def test_starting_without_cameras_offers_the_cameras_page(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("DRILLEVAL_HOME", str(tmp_path))
+    from desktop.main_window import MainWindow
+    from desktop.pages import evaluate as page_module
+    from desktop.settings import Settings
+
+    window = MainWindow(settings=Settings(cameras={"front": "", "side": ""}))
+    window.show_page_named("evaluate")
+    monkeypatch.setattr(page_module.QMessageBox, "question", lambda *a: page_module.QMessageBox.StandardButton.Yes)
+    window.evaluate.run_btn.click()
+    assert window.evaluate.live is None and window.pages.currentWidget() is window.cameras
+    window.close()

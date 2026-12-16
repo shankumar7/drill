@@ -47,13 +47,13 @@ The app opens on the **Dashboard**. The sidebar (with the SDD, MCEME logo and th
 | Page | What it does |
 |---|---|
 | **Dashboard** | Start page: cadets on the roster, evaluations saved, pass rate, evaluations this week, the latest results, and system status (GPU or CPU, pose model, which cameras are assigned and floor-calibrated). Quick buttons to *Evaluate a cadet*, *Set up cameras*. |
-| **Evaluate** | One cadet. Open a recorded take (a folder with `front.mp4`, `side.mp4`, any subset), or pick one from **Recent takes**, or switch the source to live cameras; choose the commanded position and the cadet; press *Evaluate*. You get the camera views lined up in time with the skeleton drawn (body parts of failing checks in red/orange), replay with *Jump to hold*, the score and verdict, and every check with measured value, target, camera and précis paragraph. *Save to cadet record*, *Export PDF*. Live: with *Lock by hand signal* on (the default), nobody is scored until the cadet raises one hand above the head, lowers it and raises the other; that person is then locked. *Re-lock cadet* asks for the signal again. |
-| **Cadets** | Roster: name, number, unit, **height** (height sets the measurement scale for single-camera footage). **Register cadet** also takes **four photos: front (face), left side, right side and back**, from any connected camera (or from a file). They are stored only on this PC in `data\app\cadets\<id>\front.jpg, left.jpg, right.jpg, back.jpg`, and deleting a cadet deletes the photos. Can import names and photos from the old app's `cadets.db` (PINs are not imported). |
+| **Evaluate** | One cadet, live, on the front and side cameras. Choose the **cadet**, choose the **drill**, press **Start live** (or **🔊 Call command**, which says the drill and then starts). You see both cameras with the skeleton drawn (body parts of failing checks in red/orange), the score and verdict, and every check with measured value, target, camera and précis paragraph. *Save to cadet record*, *Export PDF*. With *Lock by hand signal* on (the default), nobody is scored until the cadet raises one hand above the head, lowers it and raises the other; that person is then locked. *Re-lock cadet* asks for the signal again. |
+| **Cadets** | Roster: name, number, unit, **height** (height sets the measurement scale for single-camera footage). **Register cadet** also takes **two photos: front (face) and side**, from any connected camera (or from a file). They are stored only on this PC in `data\app\cadets\<id>\front.jpg, side.jpg`, and deleting a cadet deletes the photos. Can import names and photos from the old app's `cadets.db` (PINs are not imported). |
 | **History** | Saved results per cadet, every check of a selected result, a **score-over-time chart** (green = pass, red = not passed, dashed line = pass mark 80), and **Export CSV** with every check's result (opens in Excel). |
 | **Cameras** | Which camera is front and which is side, with live previews. See below. |
-| **Record footage** | Records **both cameras at once**, in sync, to build the drill dataset for training. Choose the drill, the cadet, notes and the folder, then press *Connect cameras* and *Start recording*. Each take is saved as `Dataset\<Drill>\take_N\front.mp4, side.mp4`, the same layout as the shared footage, so the Evaluate page and `scripts\inventory_footage.py` read it directly. It also writes `take.json` (drill, cadet, instructor, time, cameras, frame counts) and per-camera frame timestamps. A take is never overwritten, a file is only named `.mp4` once it is closed properly, and recording refuses to start with less than 2 GB free. |
+| **Record footage** | Records **both cameras at once**, in sync, to build the drill dataset for training. Choose the drill, the cadet, notes and the folder, then press *Connect cameras* and *Start recording*. Each take is saved as `Dataset\<Drill>\take_N\front.mp4, side.mp4`, the same layout as the shared footage, so `scripts\evaluate_take.py` and `scripts\inventory_footage.py` read it directly. It also writes `take.json` (drill, cadet, instructor, time, cameras, frame counts) and per-camera frame timestamps. A take is never overwritten, a file is only named `.mp4` once it is closed properly, and recording refuses to start with less than 2 GB free. |
 | **Calibration** | (Where to put the cameras, with exact distances: [docs/camera_placement.svg](docs/camera_placement.svg).) Once after mounting the cameras: put four markers at the corners of a measured rectangle on the parade ground, then click them in each camera's image (front-right, front-left, rear-left, rear-right). |
-| **Settings** | Five tabs. **General:** instructor and unit (printed on reports). **Evaluation:** pass mark (default 80), default cadet height, quick-march standard (unit 120, recruits 135, rifle units 140, NCC boys 116, NCC girls 110 paces/min). **Pose model:** model, RTMPose accuracy (balanced / most accurate / fastest), YOLO weights, GPU or CPU; a change reloads the model in the background. **Recording & photos:** recordings folder, resolution, frame rate, and whether all four cadet photos are required. **Data & system:** open the data folder, back up data to a .zip, clear the pose cache, and GPU / CUDA / ONNX Runtime / disk information. Unsaved changes are marked, *Undo changes* and *Restore defaults* are available, Ctrl+S saves, and leaving the page with unsaved changes asks first. |
+| **Settings** | Five tabs. **General:** instructor and unit (printed on reports). **Evaluation:** pass mark (default 80), default cadet height, quick-march standard (unit 120, recruits 135, rifle units 140, NCC boys 116, NCC girls 110 paces/min). **Pose model:** model, RTMPose accuracy (balanced / most accurate / fastest), YOLO weights, GPU or CPU; a change reloads the model in the background. **Recording & photos:** recordings folder, resolution, frame rate, and whether both cadet photos are required. **Data & system:** open the data folder, back up data to a .zip, and GPU / CUDA / ONNX Runtime / disk information. Unsaved changes are marked, *Undo changes* and *Restore defaults* are available, Ctrl+S saves, and leaving the page with unsaved changes asks first. |
 
 ### Cameras and switching roles
 
@@ -71,7 +71,7 @@ Roles are labels for people. The measurements never depend on them, because whic
 Under the checks, the **Coach** panel lists the corrections that bring the cadet to a perfect position, most important first. Each correction is a word-of-command instruction with the measured and target values, for example "Bring the heels together until they touch. (measured 35 cm, target ≤ 18 cm)". The panel also shows what was already correct, what the instructor must check by eye, and what no camera saw. The coaching goes into the PDF report and is saved with the result.
 
 - **Drill cues (always on, offline):** built from the précis wording for every check. No AI needed.
-- **Local AI coach (optional):** a language model running on this PC's GPU through [Ollama](https://ollama.com) rewrites the corrections as a short instructor's briefing, in English, Hindi or Hinglish. Recorded takes are coached automatically; for live cameras press **✨ Ask AI coach**. Nothing leaves the PC.
+- **Local AI coach (optional):** a language model running on this PC's GPU through [Ollama](https://ollama.com) rewrites the corrections as a short instructor's briefing, in English, Hindi or Hinglish. Press **✨ Ask AI coach** when you want the briefing. Nothing leaves the PC.
 - **Safe by design:**
   - The model gets only the measured facts and never sets a score or verdict.
   - It must answer in a fixed JSON format with one instruction per fault.
@@ -83,25 +83,23 @@ Under the checks, the **Coach** panel lists the corrections that bring the cadet
 | Keys | Action |
 |---|---|
 | Ctrl+1 … Ctrl+8 | Dashboard, Evaluate, Cadets, History, Cameras, Record footage, Calibration, Settings |
-| Space | Play / pause the replay (Evaluate) |
-| Ctrl+O | Open a take folder |
-| Ctrl+E | Evaluate |
+| Ctrl+E | Start / stop live (Evaluate) |
 | Ctrl+S | Save the result to the cadet's record |
 | Ctrl+P | Export the PDF report |
 
 ### Presentation demo script
 
-About ten minutes, using the shared footage in `data/footage` (any take folder works):
+About ten minutes. With no cameras attached, add `front.mp4` and `side.mp4` from a take in `data/footage` as *video cameras*.
 
 1. **Dashboard:** the project at a glance, and whether the GPU is in use.
 2. **Cadets:** add two or three cadets with their heights.
-3. **Evaluate → Vishram/take_1:** press *Evaluate* (Ctrl+E). The three phone videos are lined up on their audio; walk through the skeletons, the 12-inch heel gap measured as 32 cm, the précis references, PASS. *Jump to hold*, then Space to replay.
-4. **Wrong position:** open *Samne_Salute/take_2* but command *Vishram*: the verdict is **WRONG POSITION**. A cadet cannot pass by doing a different drill.
-5. **Save and PDF:** save to a cadet's record (Ctrl+S), export the PDF (Ctrl+P).
-6. **History:** the score chart and CSV export.
-7. **Cameras:** add `front.mp4` and `side.mp4` from a take as *video cameras*, swap front and side with one dropdown, save. Switch Evaluate to *Live cameras* and press *Start live* to show live evaluation.
+3. **Cameras:** set the front and side cameras and save. Swap them with one dropdown to show how roles work.
+4. **Evaluate:** choose the cadet and *Vishram*, press **Start live**. Walk through the skeletons, the measured heel gap, the précis references and the verdict.
+5. **Wrong position:** choose another drill while the cadet stands still: the verdict is **WRONG POSITION**. A cadet cannot pass by doing a different drill.
+6. **Save and PDF:** save to the cadet's record (Ctrl+S), export the PDF (Ctrl+P).
+7. **History:** the score chart and CSV export.
 
-From the command line, `python scripts/evaluate_take.py <take folder>` prints the same report without the app.
+Recorded takes are not evaluated in the app. From the command line, `python scripts/evaluate_take.py <take folder>` scores one.
 
 ---
 

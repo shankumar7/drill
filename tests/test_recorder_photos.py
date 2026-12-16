@@ -53,10 +53,10 @@ def test_records_all_cameras_together(tmp_path):
 
 def test_cadet_photos_round_trip(tmp_path):
     img = np.random.default_rng(0).integers(0, 255, (480, 640, 3), dtype=np.uint8)
-    save_photos(tmp_path, 7, {"front": img, "left": img, "bogus": img})
+    save_photos(tmp_path, 7, {"front": img, "side": img, "bogus": img})
     assert photo_count(tmp_path, 7) == 2
     loaded = load_photos(tmp_path, 7)
-    assert set(loaded) == {"front", "left"} and loaded["front"].shape == img.shape
+    assert set(loaded) == {"front", "side"} and loaded["front"].shape == img.shape
     assert thumbnail_jpeg(img)[:2] == b"\xff\xd8"
     delete_photos(tmp_path, 7)
     assert photo_count(tmp_path, 7) == 0

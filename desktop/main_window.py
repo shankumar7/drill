@@ -87,7 +87,7 @@ class MainWindow(QMainWindow):
         app_title = QLabel(tr("Drill Evaluation"))
         app_title.setObjectName("AppTitle")
         app_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        subtitle = QLabel(tr('SDD · MCEME\nFoot drill · Drill précis'))
+        subtitle = QLabel("SDD · MCEME")
         subtitle.setObjectName("AppSubtitle")
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         side.addWidget(app_title)
@@ -158,6 +158,7 @@ class MainWindow(QMainWindow):
         self.speaker = CommandSpeaker(self)
         self.speaker.speaking.connect(self.voice.set_speaking)
         self.evaluate.call_command.connect(self._call_command)
+        self.evaluate.open_cameras.connect(lambda: self.show_page_named("cameras"))
         self.footer = QLabel("")
         self.footer.setObjectName("SidebarFooter")
         self.footer.setWordWrap(True)
@@ -262,7 +263,6 @@ class MainWindow(QMainWindow):
         busy = (
             self.evaluate.live is not None
             or self.evaluate.result is not None
-            or (self.evaluate.worker is not None and self.evaluate.worker.isRunning())
             or self.record.recorder is not None
         )
         if busy and QMessageBox.question(

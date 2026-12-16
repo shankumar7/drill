@@ -1,6 +1,6 @@
-"""Cadet photos from four sides, stored locally as JPEG files.
+"""Cadet photos from the front and the side, stored locally as JPEG files.
 
-``<data>/cadets/<cadet_id>/front.jpg, left.jpg, right.jpg, back.jpg``. Photos
+``<data>/cadets/<cadet_id>/front.jpg, side.jpg``. Photos
 never leave this PC; deleting a cadet deletes their folder.
 """
 
@@ -12,8 +12,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-SIDES = ("front", "left", "right", "back")
-SIDE_TITLES = {"front": "Front (face)", "left": "Left side", "right": "Right side", "back": "Back"}
+SIDES = ("front", "side")
+SIDE_TITLES = {"front": "Front (face)", "side": "Side"}
 
 
 def photo_dir(base: str | Path, cadet_id: int) -> Path:

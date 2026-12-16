@@ -1,4 +1,4 @@
-"""Background work: evaluating a recorded take and running live cameras.
+"""Background work: running the live cameras and asking the AI coach.
 
 Heavy work runs on QThreads so the window never freezes. The pose model is
 loaded once and shared.
@@ -17,11 +17,11 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 
-from backend.drill.evaluator import Observation, evaluate, judge_window, main_result
+from backend.drill.evaluator import Observation, judge_window
 from backend.drill.rules import ONCE
-from backend.drill.take import follow_subject, load_take
+from backend.drill.take import follow_subject
 from backend.media.sources import LiveCameraSource
-from backend.pose.estimators import PoseCache, create_estimator
+from backend.pose.estimators import create_estimator
 from backend.pose.smoothing import PoseSmoother
 from desktop.settings import Settings, data_dir
 
@@ -109,54 +109,6 @@ class ModelWarmup(QThread):
         except Exception as exc:  # the first evaluation will retry and show the error
             traceback.print_exc()
             self.failed.emit(f"{type(exc).__name__}: {exc}")
-
-
-class TakeWorker(QThread):
-    """Run pose on every view of a recorded take, then evaluate it."""
-
-    progress = Signal(str, int)  # message, percent
-    finished_ok = Signal(object, object, object)  # take, results, main result
-    failed = Signal(str)
-
-    def __init__(self, take_dir: Path, position, height_cm: float, settings: Settings) -> None:
-        super().__init__()
-        self.take_dir = take_dir
-        self.position = position
-        self.height_cm = height_cm
-        self.settings = settings
-
-    def run(self) -> None:
-        try:
-            self.progress.emit(tr('Loading pose model…'), 2)
-            estimator = get_estimator(self.settings)
-            views = [v for v in ("front", "side", "back") if (self.take_dir / f"{v}.mp4").exists()]
-            done: dict[str, float] = {}
-
-            def on_progress(view: str, i: int, n: int) -> None:
-                done[view] = i / max(n, 1)
-                if i % 10 == 0 or i == n:
-                    pct = 5 + int(85 * sum(done.values()) / max(len(views), 1))
-                    self.progress.emit(tr('Estimating pose: {0} camera ({1}/{2} frames)', view, i, n), pct)
-
-            self.progress.emit(tr('Aligning camera views on audio…'), 4)
-            take = load_take(self.take_dir, estimator, PoseCache(data_dir() / "cache" / "pose"), progress=on_progress)
-            self.progress.emit(tr('Scoring held positions…'), 95)
-            results = evaluate(take.observations, self.position, self.height_cm, self.settings.paces_per_min)
-            self.finished_ok.emit(take, results, main_result(results, self.position))
-        except Exception as exc:  # report every failure to the user
-            traceback.print_exc()
-            self.failed.emit(f"{type(exc).__name__}: {exc}")
-
-
-_last_status = {}
-
-
-def now_status_due(worker) -> bool:
-    t = time.monotonic()
-    if t - _last_status.get(id(worker), 0) > 1.0:
-        _last_status[id(worker)] = t
-        return True
-    return False
 
 
 class LiveWorker(QThread):
