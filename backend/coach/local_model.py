@@ -87,7 +87,9 @@ class LocalModel:
         env = dict(os.environ)
         if exe == PORTABLE_EXE:
             env["OLLAMA_MODELS"] = str(MODELS_DIR)
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        # A hidden console, which the server's own helpers inherit. (Not DETACHED_PROCESS: that
+        # leaves the server with no console, so every helper it starts opens a visible window.)
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         global _started
         _started = subprocess.Popen(
             [str(exe), "serve"], env=env, creationflags=flags, close_fds=True,

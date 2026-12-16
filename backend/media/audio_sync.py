@@ -39,7 +39,7 @@ def _ffmpeg() -> str:
 def load_audio(path: str | Path) -> np.ndarray | None:
     """Mono float32 samples at SAMPLE_RATE, or None if the file has no audio."""
     cmd = [_ffmpeg(), "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE), "-f", "f32le", "-"]
-    proc = subprocess.run(cmd, capture_output=True)
+    proc = subprocess.run(cmd, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if proc.returncode != 0 or not proc.stdout:
         return None
     return np.frombuffer(proc.stdout, dtype=np.float32)

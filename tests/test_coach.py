@@ -162,3 +162,25 @@ def test_hindi_and_hinglish_never_use_the_ai_model():
     assert model.messages is None
     hindi = rule_coaching(result, "Hindi")
     assert any("बायाँ घुटना" in s and "मापा" in s for s in hindi.steps)
+
+
+def test_coach_server_starts_with_a_hidden_console_its_helpers_inherit(tmp_path, monkeypatch):
+    import subprocess
+
+    from backend.coach import local_model
+
+    seen = {}
+
+    def fake_popen(cmd, **kwargs):
+        seen.update(kwargs)
+
+    monkeypatch.setattr(local_model.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(local_model, "PORTABLE_EXE", tmp_path / "ollama.exe")
+    (tmp_path / "ollama.exe").write_bytes(b"")
+    model = local_model.LocalModel("m", "http://127.0.0.1:11434")
+    answers = iter([False, True])
+    monkeypatch.setattr(model, "_running", lambda: next(answers, True))
+    assert model.ensure_running()
+    assert seen["creationflags"] & subprocess.CREATE_NO_WINDOW
+    assert not seen["creationflags"] & subprocess.DETACHED_PROCESS
+    monkeypatch.setattr(local_model, "_started", None)
