@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from backend.i18n import t as tr
 import csv
 from datetime import datetime
 
@@ -33,7 +34,7 @@ from desktop.widgets import RuleTable
 
 def _title(position: str) -> str:
     try:
-        return POSITION_TITLES.get(Position(position), position)
+        return tr(POSITION_TITLES.get(Position(position), position))
     except ValueError:  # a position this version does not know: show it as stored
         return str(position)
 
@@ -45,25 +46,25 @@ class HistoryPage(QWidget):
         self.rows: list[dict] = []
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 16, 20, 16)
-        title = QLabel("History")
+        title = QLabel(tr('History'))
         title.setObjectName("PageTitle")
         root.addWidget(title)
         bar = QHBoxLayout()
-        bar.addWidget(QLabel("Cadet"))
+        bar.addWidget(QLabel(tr('Cadet')))
         self.cadet_box = QComboBox()
         self.cadet_box.currentIndexChanged.connect(self._load)
         bar.addWidget(self.cadet_box)
         self.summary = QLabel("")
         self.summary.setObjectName("Muted")
         bar.addWidget(self.summary, 1)
-        export = QPushButton("Export CSV…")
+        export = QPushButton(tr('Export CSV…'))
         export.clicked.connect(self._export_csv)
         bar.addWidget(export)
         root.addLayout(bar)
         split = QSplitter(Qt.Orientation.Vertical)
         self.table = QTableWidget(0, 6)
         self.table.setAlternatingRowColors(True)
-        self.table.setHorizontalHeaderLabels(["Date", "Cadet", "Position", "Score", "Result", "Source"])
+        self.table.setHorizontalHeaderLabels([tr('Date'), tr('Cadet'), tr('Position'), tr('Score'), tr('Result'), tr('Source')])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -83,7 +84,7 @@ class HistoryPage(QWidget):
         current = self.cadet_box.currentData()
         self.cadet_box.blockSignals(True)
         self.cadet_box.clear()
-        self.cadet_box.addItem("All cadets", None)
+        self.cadet_box.addItem(tr('All cadets'), None)
         for c in self.store.cadets():
             self.cadet_box.addItem(c.name, c.id)
         self.cadet_box.setCurrentIndex(max(self.cadet_box.findData(current), 0))
@@ -97,10 +98,10 @@ class HistoryPage(QWidget):
             passed = r["passed"]
             cells = [
                 r["created_at"].replace("T", " "),
-                r["cadet_name"] or "(deleted)",
+                r["cadet_name"] or tr('(deleted)'),
                 _title(r["position"]),
                 "–" if r["score"] is None else f"{r['score']:.0f}",
-                r["verdict"],
+                tr(r["verdict"]),
                 r["source"] or "",
             ]
             for col, text in enumerate(cells):
@@ -111,7 +112,7 @@ class HistoryPage(QWidget):
         self.table.resizeColumnsToContents()
         n = len(self.rows)
         passes = sum(r["passed"] for r in self.rows)
-        self.summary.setText(f"{n} evaluation(s), {passes} passed" if n else "No evaluations saved yet")
+        self.summary.setText(tr('{0} evaluation(s), {1} passed', n, passes) if n else tr('No evaluations saved yet'))
         self.detail.setRowCount(0)
         self._update_chart()
 
@@ -119,8 +120,8 @@ class HistoryPage(QWidget):
         """Scores over time for the selected cadet (or everyone), with the pass mark."""
         chart = QChart()
         chart.legend().hide()
-        cadet = self.cadet_box.currentText() if self.cadet_box.currentData() is not None else "all cadets"
-        chart.setTitle(f"Scores over time: {cadet}")
+        cadet = self.cadet_box.currentText() if self.cadet_box.currentData() is not None else tr('all cadets')
+        chart.setTitle(tr('Scores over time: {0}', cadet))
         points = sorted(
             (datetime.fromisoformat(r["created_at"]), r["score"], r["passed"]) for r in self.rows if r["score"] is not None
         )
@@ -151,7 +152,7 @@ class HistoryPage(QWidget):
         x.setFormat("dd MMM HH:mm")
         y = QValueAxis()
         y.setRange(0, 100)
-        y.setTitleText(f"Score (pass mark {evaluator.PASS_MARK:.0f})")
+        y.setTitleText(tr('Score (pass mark {0:.0f})', evaluator.PASS_MARK))
         chart.addAxis(x, Qt.AlignmentFlag.AlignBottom)
         chart.addAxis(y, Qt.AlignmentFlag.AlignLeft)
         for series in series_all:
@@ -160,7 +161,7 @@ class HistoryPage(QWidget):
         self.chart.setChart(chart)
 
     def _export_csv(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "Export results", "drill_results.csv", "CSV (*.csv)")
+        path, _ = QFileDialog.getSaveFileName(self, tr('Export results'), "drill_results.csv", "CSV (*.csv)")
         if path:
             self.export_csv_to(path)
 
@@ -186,7 +187,7 @@ class HistoryPage(QWidget):
                         cells.append(f"{rule['status']} ({rule['value']:.0f} {rule.get('unit') or ''})".strip())
                 score = "" if r["score"] is None else f"{r['score']:.0f}"
                 writer.writerow([r["created_at"], r["cadet_name"] or "", r["position"], score, r["verdict"], r["source"] or "", *cells])
-        self.summary.setText(f"Exported {len(self.rows)} result(s) to {path}")
+        self.summary.setText(tr('Exported {0} result(s) to {1}', len(self.rows), path))
 
     def _show_detail(self) -> None:
         sel = self.table.selectedItems()

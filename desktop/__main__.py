@@ -4,13 +4,25 @@ import logging
 import sys
 from pathlib import Path
 
+from PySide6.QtCore import QTranslator
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
+from backend.i18n import language, set_language, t as tr
+from desktop.language_dialog import choose_language
 from desktop.main_window import MainWindow
 from desktop.settings import data_dir
 from desktop.threads import install_crash_logging
 from desktop.theme import STYLE, light_palette
+
+
+class _QtButtons(QTranslator):
+    """Qt ships no Hindi for its standard dialog buttons."""
+
+    def translate(self, context, source, disambiguation=None, n=-1):  # noqa: N802
+        if context == "QPlatformTheme" and language() != "English":
+            return tr(source)
+        return ""
 
 
 def main() -> int:
@@ -30,11 +42,15 @@ def main() -> int:
     from desktop.startup import SplashScreen
     from backend.store.db import open_store
 
+    settings = Settings.load()
+    choose_language(settings)  # before anything is shown in words
+    set_language(settings.coach_language)
+    buttons = _QtButtons()
+    app.installTranslator(buttons)  # Qt's own Yes / No / Save buttons
     splash = SplashScreen()
     splash.show()
-    splash.set_progress(2, "Loading settings…")
-    settings = Settings.load()
-    splash.set_progress(5, "Opening database…")
+    splash.set_progress(2, tr('Loading settings…'))
+    splash.set_progress(5, tr('Opening database…'))
     try:
         store, warning = open_store(data_dir() / "drill.db")
         if warning:
@@ -42,14 +58,14 @@ def main() -> int:
             splash.add_warning(warning)
     except Exception as exc:  # noqa: BLE001 - e.g. the disk is read-only: run with a throwaway database
         logging.getLogger("drilleval").exception("Database failed to open")
-        splash.add_warning(f"Database error: {exc}. Results will not be saved this session.")
+        splash.add_warning(tr('Database error: {0}. Results will not be saved this session.', exc))
         from backend.store.db import Store
 
         store = Store(":memory:")
     holder: dict = {}
 
     def open_main(result) -> None:
-        splash.set_progress(98, "Building interface…")
+        splash.set_progress(98, tr('Building interface…'))
         window = MainWindow(settings=settings, store=store, startup=result)
         holder["window"] = window
         window.showMaximized()  # full screen area, title bar keeps minimize

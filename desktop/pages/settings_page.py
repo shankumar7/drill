@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from backend.i18n import language, t as tr
 import os
 import shutil
 import tempfile
@@ -53,17 +54,17 @@ def system_info() -> list[tuple[str, str]]:
             rows.append(("GPU", f"{props.name} ({props.total_memory / 2**30:.0f} GB)"))
             rows.append(("CUDA (PyTorch)", f"{torch.version.cuda}, cuDNN {torch.backends.cudnn.version()}"))
         else:
-            rows.append(("GPU", "none found: running on the CPU (much slower)"))
+            rows.append(("GPU", tr('none found: running on the CPU (much slower)')))
         rows.append(("PyTorch", torch.__version__))
     except Exception as exc:  # pragma: no cover
-        rows.append(("PyTorch", f"unavailable ({exc})"))
+        rows.append(("PyTorch", tr('unavailable ({0})', exc)))
     try:
         import onnxruntime as ort
 
         gpu = "CUDAExecutionProvider" in ort.get_available_providers()
-        rows.append(("ONNX Runtime (RTMPose)", f"{ort.__version__}, {'GPU' if gpu else 'CPU only'}"))
+        rows.append(("ONNX Runtime (RTMPose)", f"{ort.__version__}, {('GPU' if gpu else tr('CPU only'))}"))
     except Exception:  # pragma: no cover
-        rows.append(("ONNX Runtime (RTMPose)", "not installed"))
+        rows.append(("ONNX Runtime (RTMPose)", tr('not installed')))
     try:
         import PySide6
 
@@ -71,7 +72,7 @@ def system_info() -> list[tuple[str, str]]:
     except Exception:  # pragma: no cover
         pass
     usage = shutil.disk_usage(PROJECT_DIR)
-    rows.append(("Free disk space", f"{usage.free / 1e9:.0f} GB of {usage.total / 1e9:.0f} GB"))
+    rows.append((tr('Free disk space'), tr('{0:.0f} GB of {1:.0f} GB', usage.free / 1000000000.0, usage.total / 1000000000.0)))
     return rows
 
 
@@ -84,29 +85,29 @@ class SettingsPage(QWidget):
         self._loading = False
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 16, 20, 16)
-        title = QLabel("Settings")
+        title = QLabel(tr('Settings'))
         title.setObjectName("PageTitle")
         root.addWidget(title)
 
         self.tabs = QTabWidget()
         self.tabs.setMaximumWidth(1000)
-        self.tabs.addTab(self._general_tab(), "General")
-        self.tabs.addTab(self._evaluation_tab(), "Evaluation")
-        self.tabs.addTab(self._model_tab(), "Pose model")
-        self.tabs.addTab(self._recording_tab(), "Recording && photos")
-        self.tabs.addTab(self._coach_tab(), "AI coach")
-        self.tabs.addTab(self._data_tab(), "Data && system")
+        self.tabs.addTab(self._general_tab(), tr('General'))
+        self.tabs.addTab(self._evaluation_tab(), tr('Evaluation'))
+        self.tabs.addTab(self._model_tab(), tr('Pose model'))
+        self.tabs.addTab(self._recording_tab(), tr('Recording && photos'))
+        self.tabs.addTab(self._coach_tab(), tr('AI coach'))
+        self.tabs.addTab(self._data_tab(), tr('Data && system'))
         root.addWidget(self.tabs, 1)
 
         bar = QHBoxLayout()
-        self.save_btn = QPushButton("Save settings")
+        self.save_btn = QPushButton(tr('Save settings'))
         self.save_btn.setObjectName("Primary")
         self.save_btn.setShortcut("Ctrl+S")
         self.save_btn.clicked.connect(self._save)
-        self.revert_btn = QPushButton("Undo changes")
+        self.revert_btn = QPushButton(tr('Undo changes'))
         self.revert_btn.clicked.connect(self._load_values)
-        defaults = QPushButton("Restore defaults")
-        defaults.setToolTip("Resets evaluation, model and recording settings. Cameras, instructor and unit are kept.")
+        defaults = QPushButton(tr('Restore defaults'))
+        defaults.setToolTip(tr('Resets evaluation, model and recording settings. Cameras, instructor and unit are kept.'))
         defaults.clicked.connect(self._defaults)
         self.status = QLabel("")
         self.status.setObjectName("Muted")
@@ -144,16 +145,23 @@ class SettingsPage(QWidget):
 
     def _general_tab(self) -> QWidget:
         page, form = self._page()
+        self.coach_language = QComboBox()  # the language of the whole app and of the coaching
+        for name, shown in (("English", "English"), ("Hindi", "हिन्दी (Hindi)"), ("Hinglish", "Hinglish")):
+            self.coach_language.addItem(shown, name)
+        form.addRow(tr('Language'), self.coach_language)
+        self.ask_language = QCheckBox(tr('Ask for the language every time the app starts'))
+        form.addRow("", self.ask_language)
+        form.addRow("", self._hint(tr('The whole app uses this language from the next start. The AI model phrases English; Hindi and Hinglish use the instructor-written drill cues.')))
         self.instructor = QLineEdit()
-        self.instructor.setPlaceholderText("e.g. Sub Maj R. Singh")
+        self.instructor.setPlaceholderText(tr('e.g. Sub Maj R. Singh'))
         self.unit = QLineEdit()
-        self.unit.setPlaceholderText("e.g. 1 Coy, MCEME")
-        form.addRow("Instructor", self.instructor)
-        form.addRow("Unit", self.unit)
-        form.addRow(self._hint("Printed on every PDF report and saved with each evaluation."))
-        org = QLabel("Simulation Development Division (SDD), MCEME")
+        self.unit.setPlaceholderText(tr('e.g. 1 Coy, MCEME'))
+        form.addRow(tr('Instructor'), self.instructor)
+        form.addRow(tr('Unit'), self.unit)
+        form.addRow(self._hint(tr('Printed on every PDF report and saved with each evaluation.')))
+        org = QLabel(tr('Simulation Development Division (SDD), MCEME'))
         org.setStyleSheet("font-weight: 600;")
-        form.addRow("Organisation", org)
+        form.addRow(tr('Organisation'), org)
         return page
 
     def _evaluation_tab(self) -> QWidget:
@@ -161,77 +169,72 @@ class SettingsPage(QWidget):
         self.pass_mark = QSpinBox()
         self.pass_mark.setRange(50, 100)
         self.pass_mark.setSuffix(" / 100")
-        form.addRow("Pass mark", self.pass_mark)
-        form.addRow(self._hint("A cadet passes with at least this overall score and no failed check. Default 80."))
+        form.addRow(tr('Pass mark'), self.pass_mark)
+        form.addRow(self._hint(tr('A cadet passes with at least this overall score and no failed check. Default 80.')))
         self.height = QDoubleSpinBox()
         self.height.setRange(120, 220)
         self.height.setDecimals(0)
         self.height.setSuffix(" cm")
-        form.addRow("Default cadet height", self.height)
-        form.addRow(self._hint("Used when a cadet has no height on the roster; height sets the scale of every cm measurement."))
+        form.addRow(tr('Default cadet height'), self.height)
+        form.addRow(self._hint(tr('Used when a cadet has no height on the roster; height sets the scale of every cm measurement.')))
         self.pace = QComboBox()
         for label, rate in PACE_RATES.items():
             self.pace.addItem(label, rate)
-        form.addRow("Quick-march standard", self.pace)
+        form.addRow(tr('Quick-march standard'), self.pace)
         return page
 
     def _model_tab(self) -> QWidget:
         page, form = self._page()
         self.model = QComboBox()
-        self.model.addItem("Automatic (RTMPose with feet, else YOLO11)", "auto")
-        self.model.addItem("RTMPose body + feet (heels and toes)", "rtmpose")
-        self.model.addItem("YOLO11 pose (17 points, no heels/toes)", "yolo")
-        form.addRow("Model", self.model)
+        self.model.addItem(tr('Automatic (RTMPose with feet, else YOLO11)'), "auto")
+        self.model.addItem(tr('RTMPose body + feet (heels and toes)'), "rtmpose")
+        self.model.addItem(tr('YOLO11 pose (17 points, no heels/toes)'), "yolo")
+        form.addRow(tr('Model'), self.model)
         self.rtm_mode = QComboBox()
-        self.rtm_mode.addItem("Balanced (recommended)", "balanced")
-        self.rtm_mode.addItem("Most accurate (slower)", "performance")
-        self.rtm_mode.addItem("Fastest (less accurate)", "lightweight")
-        form.addRow("RTMPose accuracy", self.rtm_mode)
-        form.addRow(self._hint("Heel and toe points need RTMPose. 'Most accurate' downloads a larger model once and "
-                               "is still real-time on the RTX GPU; recorded takes are re-analysed with the new model."))
+        self.rtm_mode.addItem(tr('Balanced (recommended)'), "balanced")
+        self.rtm_mode.addItem(tr('Most accurate (slower)'), "performance")
+        self.rtm_mode.addItem(tr('Fastest (less accurate)'), "lightweight")
+        form.addRow(tr('RTMPose accuracy'), self.rtm_mode)
+        form.addRow(self._hint(tr("Heel and toe points need RTMPose. 'Most accurate' downloads a larger model once and is still real-time on the RTX GPU; recorded takes are re-analysed with the new model.")))
         self.weights = QComboBox()
         self.weights.setEditable(True)
         self.weights.addItems(["yolo11m-pose.pt", "yolo11l-pose.pt", "yolo11x-pose.pt", "yolo11s-pose.pt", "yolo11n-pose.pt"])
-        form.addRow("YOLO weights", self.weights)
+        form.addRow(tr('YOLO weights'), self.weights)
         self.device = QComboBox()
-        for label, value in (("Automatic (GPU when available)", "auto"), ("NVIDIA GPU (CUDA)", "cuda"), ("CPU", "cpu")):
+        for label, value in ((tr('Automatic (GPU when available)'), "auto"), (tr('NVIDIA GPU (CUDA)'), "cuda"), ("CPU", "cpu")):
             self.device.addItem(label, value)
-        form.addRow("Run on", self.device)
+        form.addRow(tr('Run on'), self.device)
         return page
 
     def _recording_tab(self) -> QWidget:
         page, form = self._page()
         self.rec_dir = QLineEdit()
         self.rec_dir.setPlaceholderText(str(DEFAULT_RECORDINGS))
-        browse = QPushButton("Browse…")
+        browse = QPushButton(tr('Browse…'))
         browse.clicked.connect(self._browse_recordings)
         row = QHBoxLayout()
         row.addWidget(self.rec_dir, 1)
         row.addWidget(browse)
-        form.addRow("Recordings folder", row)
+        form.addRow(tr('Recordings folder'), row)
         self.rec_res = QComboBox()
         self.rec_res.addItems(RESOLUTIONS)
-        form.addRow("Resolution", self.rec_res)
+        form.addRow(tr('Resolution'), self.rec_res)
         self.rec_fps = QSpinBox()
         self.rec_fps.setRange(10, 60)
         self.rec_fps.setSuffix(" fps")
-        form.addRow("Frame rate", self.rec_fps)
-        form.addRow(self._hint("1280×720 at 30 fps is about 1 GB per camera per 10 minutes. "
-                               "Higher resolution helps the model see feet and hands in squad shots."))
-        self.require_photos = QCheckBox("Require all four photos (front, left, right, back) to register a cadet")
-        form.addRow("Cadet photos", self.require_photos)
+        form.addRow(tr('Frame rate'), self.rec_fps)
+        form.addRow(self._hint(tr('1280×720 at 30 fps is about 1 GB per camera per 10 minutes. Higher resolution helps the model see feet and hands in squad shots.')))
+        self.require_photos = QCheckBox(tr('Require all four photos (front, left, right, back) to register a cadet'))
+        form.addRow(tr('Cadet photos'), self.require_photos)
         return page
 
     def _coach_tab(self) -> QWidget:
         page, form = self._page()
         form.addRow(self._hint(
-            "After every evaluation the coach lists the corrections that lead to a perfect position, most important "
-            "first, from the précis-based drill cues. With the AI coach on, a language model running on this PC "
-            "(Ollama, GPU) rewrites them as an instructor's briefing. It only sees the measured facts, never changes a "
-            "score, and an answer that invents numbers is rejected. Nothing leaves this PC."
+            tr("After every evaluation the coach lists the corrections that lead to a perfect position, most important first, from the précis-based drill cues. With the AI coach on, a language model running on this PC (Ollama, GPU) rewrites them as an instructor's briefing. It only sees the measured facts, never changes a score, and an answer that invents numbers is rejected. Nothing leaves this PC.")
         ))  # fmt: skip
-        self.coach_ai = QCheckBox("Use the local AI model to phrase the coaching")
-        form.addRow("AI coach", self.coach_ai)
+        self.coach_ai = QCheckBox(tr('Use the local AI model to phrase the coaching'))
+        form.addRow(tr('AI coach'), self.coach_ai)
         self.coach_model = QComboBox()
         self.coach_model.setEditable(True)
         for name, label in (
@@ -241,15 +244,10 @@ class SettingsPage(QWidget):
         ):  # fmt: skip
             self.coach_model.addItem(name)
             self.coach_model.setItemData(self.coach_model.count() - 1, label, Qt.ItemDataRole.ToolTipRole)
-        form.addRow("Model", self.coach_model)
-        self.coach_language = QComboBox()
-        self.coach_language.addItems(["English", "Hindi", "Hinglish"])
-        form.addRow("Language", self.coach_language)
-        form.addRow("", self._hint("The AI model phrases English. Hindi and Hinglish use the instructor-written drill "
-                                   "cues (from the précis wording); they are exact and need no AI."))
+        form.addRow(tr('Model'), self.coach_model)
         self.coach_url = QLineEdit()
-        form.addRow("Ollama address", self.coach_url)
-        test = QPushButton("Test AI coach")
+        form.addRow(tr('Ollama address'), self.coach_url)
+        test = QPushButton(tr('Test AI coach'))
         test.setMaximumWidth(160)
         test.clicked.connect(self._test_coach)
         self.coach_status = QLabel("")
@@ -258,7 +256,7 @@ class SettingsPage(QWidget):
         row.addWidget(test)
         row.addWidget(self.coach_status, 1)
         form.addRow("", row)
-        form.addRow(self._hint("Set up once with start_ai_coach.ps1 (installs Ollama and downloads the model)."))
+        form.addRow(self._hint(tr('Set up once with start_ai_coach.ps1 (installs Ollama and downloads the model).')))
         return page
 
     def _test_coach(self) -> None:
@@ -284,7 +282,7 @@ class SettingsPage(QWidget):
             self.coach_status.setStyleSheet(f"color: {'#2e7d32' if ok else '#b00020'}; font-weight: 600;")
 
         retire(getattr(self, "_coach_probe", None))
-        self.coach_status.setText("Starting the AI coach…")
+        self.coach_status.setText(tr('Starting the AI coach…'))
         self.coach_status.setStyleSheet("")
         self._coach_probe = Probe(LocalModel(self.coach_model.currentText().strip(), self.coach_url.text().strip()))
         self._coach_probe.result.connect(show)
@@ -294,33 +292,32 @@ class SettingsPage(QWidget):
         page, form = self._page()
         folder = QLabel(str(data_dir()))
         folder.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        open_btn = QPushButton("Open")
+        open_btn = QPushButton(tr('Open'))
         open_btn.clicked.connect(lambda: os.startfile(str(data_dir())))
         row = QHBoxLayout()
         row.addWidget(folder, 1)
         row.addWidget(open_btn)
-        form.addRow("Data folder", row)
+        form.addRow(tr('Data folder'), row)
 
-        backup = QPushButton("Back up data…")
-        backup.setToolTip("Database, cadet photos, calibration and settings in one .zip (pose cache and models are skipped).")
+        backup = QPushButton(tr('Back up data…'))
+        backup.setToolTip(tr('Database, cadet photos, calibration and settings in one .zip (pose cache and models are skipped).'))
         backup.clicked.connect(self._backup)
         self.cache_label = QLabel("")
-        clear = QPushButton("Clear pose cache")
+        clear = QPushButton(tr('Clear pose cache'))
         clear.clicked.connect(self._clear_cache)
         tools = QHBoxLayout()
         tools.addWidget(backup)
         tools.addWidget(clear)
         tools.addWidget(self.cache_label, 1)
-        form.addRow("Data tools", tools)
-        form.addRow(self._hint("The pose cache stores the model's results for recorded videos, so a take is analysed only "
-                               "once. Clearing it frees space; takes are re-analysed on their next evaluation."))
+        form.addRow(tr('Data tools'), tools)
+        form.addRow(self._hint(tr("The pose cache stores the model's results for recorded videos, so a take is analysed only once. Clearing it frees space; takes are re-analysed on their next evaluation.")))
 
         self.info_form = QFormLayout()
         info_box = QWidget()
         info_box.setLayout(self.info_form)
-        form.addRow(QLabel("<b>System</b>"))
+        form.addRow(QLabel(f"<b>{tr('System')}</b>"))
         form.addRow(info_box)
-        refresh = QPushButton("Refresh")
+        refresh = QPushButton(tr('Refresh'))
         refresh.clicked.connect(self._refresh_system)
         refresh.setMaximumWidth(140)
         form.addRow("", refresh)
@@ -344,9 +341,10 @@ class SettingsPage(QWidget):
         self.rec_res.setCurrentText(s.record_resolution)
         self.rec_fps.setValue(int(s.record_fps))
         self.require_photos.setChecked(bool(s.require_all_photos))
+        self.ask_language.setChecked(bool(s.ask_language))
         self.coach_ai.setChecked(bool(s.coach_ai))
         self.coach_model.setCurrentText(s.coach_model)
-        self.coach_language.setCurrentText(s.coach_language)
+        self.coach_language.setCurrentIndex(max(self.coach_language.findData(s.coach_language), 0))
         self.coach_url.setText(s.coach_url)
         self._loading = False
         self._set_dirty(False)
@@ -360,20 +358,20 @@ class SettingsPage(QWidget):
         self.save_btn.setEnabled(dirty)
         self.revert_btn.setEnabled(dirty)
         if dirty:
-            self.status.setText("● Unsaved changes")
+            self.status.setText(tr('● Unsaved changes'))
             self.status.setStyleSheet("color: #b36b00; font-weight: 600;")
 
     def _save(self) -> None:
         if self.device.currentData() == "cuda" and not any(k == "GPU" and "none" not in v for k, v in system_info()):
-            QMessageBox.warning(self, "No GPU", "No NVIDIA GPU is available, so 'NVIDIA GPU' cannot be used. Choose Automatic or CPU.")
+            QMessageBox.warning(self, tr('No GPU'), tr("No NVIDIA GPU is available, so 'NVIDIA GPU' cannot be used. Choose Automatic or CPU."))
             return
         rec_dir = self.rec_dir.text().strip()
         if rec_dir and not Path(rec_dir).is_absolute():
-            QMessageBox.warning(self, "Recordings folder", "Give the full path of the recordings folder (or leave it empty).")
+            QMessageBox.warning(self, tr('Recordings folder'), tr('Give the full path of the recordings folder (or leave it empty).'))
             return
         url = self.coach_url.text().strip()
         if url and not is_local(url):
-            QMessageBox.warning(self, "AI coach address", "Use an address on this PC (127.0.0.1 or localhost), so nothing leaves the computer.")
+            QMessageBox.warning(self, tr('AI coach address'), tr('Use an address on this PC (127.0.0.1 or localhost), so nothing leaves the computer.'))
             return
         s = self.settings
         model_before = (s.pose_model, s.rtm_mode, s.yolo_weights, s.device)
@@ -390,19 +388,20 @@ class SettingsPage(QWidget):
         s.record_resolution = self.rec_res.currentText()
         s.record_fps = int(self.rec_fps.value())
         s.require_all_photos = self.require_photos.isChecked()
+        s.ask_language = self.ask_language.isChecked()
         s.coach_ai = self.coach_ai.isChecked()
         s.coach_model = self.coach_model.currentText().strip() or Settings().coach_model
-        s.coach_language = self.coach_language.currentText()
+        s.coach_language = self.coach_language.currentData()
         s.coach_url = self.coach_url.text().strip() or Settings().coach_url
         try:
             s.save()
         except OSError as exc:
-            QMessageBox.critical(self, "Settings", f"Could not save the settings:\n{exc}")
+            QMessageBox.critical(self, tr('Settings'), tr('Could not save the settings:\n{0}', exc))
             return
         self._set_dirty(False)
         changed_model = model_before != (s.pose_model, s.rtm_mode, s.yolo_weights, s.device)
-        note = " The pose model is reloading in the background." if changed_model else ""
-        self.status.setText(f"✓ Saved {datetime.now():%H:%M}.{note}")
+        note = tr(' The pose model is reloading in the background.') if changed_model else ""
+        self.status.setText(tr('✓ Saved {0:%H:%M}.{1}', datetime.now(), note))
         self.status.setStyleSheet("color: #2e7d32; font-weight: 600;")
         self.saved.emit()
 
@@ -428,7 +427,7 @@ class SettingsPage(QWidget):
         self.require_photos.setChecked(fresh.require_all_photos)
         self.coach_ai.setChecked(fresh.coach_ai)
         self.coach_model.setCurrentText(fresh.coach_model)
-        self.coach_language.setCurrentText(fresh.coach_language)
+        pass  # the language is kept, like the instructor and unit
         self.coach_url.setText(fresh.coach_url)
         self._loading = False
         self._set_dirty(True)
@@ -436,7 +435,7 @@ class SettingsPage(QWidget):
     # ------------------------------------------------------------------ tools
     def _browse_recordings(self) -> None:
         start = self.rec_dir.text().strip() or str(DEFAULT_RECORDINGS)
-        path = QFileDialog.getExistingDirectory(self, "Folder for recordings", start)
+        path = QFileDialog.getExistingDirectory(self, tr('Folder for recordings'), start)
         if path:
             self.rec_dir.setText(str(Path(path)))
 
@@ -448,11 +447,11 @@ class SettingsPage(QWidget):
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             self.info_form.addRow(f"{key}:", label)
         cache = data_dir() / "cache"
-        self.cache_label.setText(f"Pose cache: {_folder_size_mb(cache):.0f} MB")
+        self.cache_label.setText(tr('Pose cache: {0:.0f} MB', _folder_size_mb(cache)))
 
     def _backup(self) -> None:
         name = f"DrillEval-backup-{datetime.now():%Y%m%d-%H%M}.zip"
-        path, _ = QFileDialog.getSaveFileName(self, "Back up data", str(Path.home() / "Documents" / name), "Zip (*.zip)")
+        path, _ = QFileDialog.getSaveFileName(self, tr('Back up data'), str(Path.home() / "Documents" / name), "Zip (*.zip)")
         if not path:
             return
         base = data_dir()
@@ -473,15 +472,15 @@ class SettingsPage(QWidget):
                         zf.write(copy, "drill.db")
                         count += 1
         except OSError as exc:
-            QMessageBox.critical(self, "Backup", f"Backup failed:\n{exc}")
+            QMessageBox.critical(self, tr('Backup'), tr('Backup failed:\n{0}', exc))
             return
-        QMessageBox.information(self, "Backup", f"Saved {count} file(s) to\n{path}")
+        QMessageBox.information(self, tr('Backup'), tr('Saved {0} file(s) to\n{1}', count, path))
 
     def _clear_cache(self) -> None:
         cache = data_dir() / "cache"
         size = _folder_size_mb(cache)
         if size == 0:
-            QMessageBox.information(self, "Pose cache", "The pose cache is already empty.")
+            QMessageBox.information(self, tr('Pose cache'), tr('The pose cache is already empty.'))
             return
         if QMessageBox.question(
             self, "Clear pose cache",
@@ -491,4 +490,4 @@ class SettingsPage(QWidget):
             return
         shutil.rmtree(cache, ignore_errors=True)
         self._refresh_system()
-        self.status.setText("Pose cache cleared.")
+        self.status.setText(tr('Pose cache cleared.'))

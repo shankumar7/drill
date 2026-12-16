@@ -6,6 +6,7 @@ loaded once and shared.
 
 from __future__ import annotations
 
+from backend.i18n import t as tr
 import logging
 import threading
 import time
@@ -47,7 +48,7 @@ class CoachWorker(QThread):
         except Exception as exc:  # noqa: BLE001 - never lose the coaching over the AI
             logging.getLogger("drilleval").exception("AI coach failed")
             coaching = rule_coaching(self.result_obj, self.settings.coach_language)
-            coaching.note = f"AI coach failed ({exc}); showing drill cues."
+            coaching.note = tr('AI coach failed ({0}); showing drill cues.', exc)
         self.done.emit(self.result_obj, coaching)
 
 
@@ -125,7 +126,7 @@ class TakeWorker(QThread):
 
     def run(self) -> None:
         try:
-            self.progress.emit("Loading pose model…", 2)
+            self.progress.emit(tr('Loading pose model…'), 2)
             estimator = get_estimator(self.settings)
             views = [v for v in ("front", "side", "back") if (self.take_dir / f"{v}.mp4").exists()]
             done: dict[str, float] = {}
@@ -134,11 +135,11 @@ class TakeWorker(QThread):
                 done[view] = i / max(n, 1)
                 if i % 10 == 0 or i == n:
                     pct = 5 + int(85 * sum(done.values()) / max(len(views), 1))
-                    self.progress.emit(f"Estimating pose: {view} camera ({i}/{n} frames)", pct)
+                    self.progress.emit(tr('Estimating pose: {0} camera ({1}/{2} frames)', view, i, n), pct)
 
-            self.progress.emit("Aligning camera views on audio…", 4)
+            self.progress.emit(tr('Aligning camera views on audio…'), 4)
             take = load_take(self.take_dir, estimator, PoseCache(data_dir() / "cache" / "pose"), progress=on_progress)
-            self.progress.emit("Scoring held positions…", 95)
+            self.progress.emit(tr('Scoring held positions…'), 95)
             results = evaluate(take.observations, self.position, self.height_cm, self.settings.paces_per_min)
             self.finished_ok.emit(take, results, main_result(results, self.position))
         except Exception as exc:  # report every failure to the user
@@ -246,14 +247,14 @@ class LiveWorker(QThread):
         pending = None
         try:
             if not self.cameras:
-                raise RuntimeError("No cameras assigned. Choose them on the Cameras page.")
-            self.status.emit("Loading pose model…")
+                raise RuntimeError(tr('No cameras assigned. Choose them on the Cameras page.'))
+            self.status.emit(tr('Loading pose model…'))
             estimator = get_estimator(self.settings)
             start = time.monotonic()
             for view, dev in self.cameras.items():
                 device = int(dev) if dev.strip().isdigit() else dev.strip()
                 sources[view] = LiveCameraSource(device, view, clock_start=start, on_frame=self._wake.set, **self.settings.camera_kwargs(view))
-            self.status.emit(f"Live: {', '.join(sources)}")
+            self.status.emit(tr('Live: {0}', ', '.join(sources)))
             lock = self.lock = self._make_lock() if self.settings.lock_target else None
             from backend.calibration.height import HeightEstimator
 
@@ -341,19 +342,19 @@ class LiveWorker(QThread):
                     outbox = {}
                 if now_status_due(self):
                     offline = [view for view, src in sources.items() if not src.online]
-                    text = f"Live: {', '.join(sources)}"
+                    text = tr('Live: {0}', ', '.join(sources))
                     if lock is not None:
-                        text += f" · {lock.status()}"
+                        text += f" · {tr(lock.status())}"
                     if offline:
-                        text += " · CAMERA OFFLINE: " + ", ".join(offline)
+                        text += tr(' · CAMERA OFFLINE: ') + ", ".join(offline)
                     for view, (frame_shape, mapper) in seen_sizes.items():
                         if not mapper.matches_geometry(frame_shape):
-                            problems[view] = "picture size differs from calibration, calibrate again"
+                            problems[view] = tr('picture size differs from calibration, calibrate again')
                     for view, problem in problems.items():
-                        text += f" · {view} {problem}"
+                        text += f" · {tr(view)} {tr(problem)}"
                     measured = ruler.height_cm()
                     if measured is not None:
-                        text += f" · height {measured:.0f} cm ({len(ruler.per_camera())} camera(s))"
+                        text += tr(' · height {0:.0f} cm ({1} camera(s))', measured, len(ruler.per_camera()))
                         # a calibration flagged above may be wrong: show its height, but do not score with it
                         if self.use_measured_height and not problems.keys() & ruler.per_camera().keys():
                             self.height_cm = measured

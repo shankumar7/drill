@@ -40,6 +40,8 @@ The first evaluation downloads the pose model (internet needed once). App data (
 
 ## Using the app
 
+The whole app works in **English, Hindi or Hinglish**. It asks for the language at every start; tick "Make this the default" to stop it asking, and change it later in Settings → General. Reports follow the language; saved data and CSV exports stay in English, and the labels drawn on the video stay in English letters.
+
 The app opens on the **Dashboard**. The sidebar (with the SDD, MCEME logo and the project logo) switches between nine pages; the footer shows whether the GPU is in use.
 
 | Page | What it does |

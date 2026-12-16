@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from backend.i18n import t as tr
 import html
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +13,14 @@ from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter, QTextDocument
 
 from desktop.theme import STATUS_COLOURS, STATUS_LABELS, VERDICT_COLOURS
 from desktop.widgets import to_pixmap
+
+
+FOOTNOTE = (
+    "Measurements are converted from pixels using the cadet's height and are approximate (about ±10%) without "
+    "floor-calibrated cameras. \"INSTRUCTOR\" items cannot be judged by camera. \"NO VIEW\" means no camera had a "
+    "clear view of that body part. Salute checks marked \"standard practice\" are not spelled out in the précis and "
+    "should be confirmed by the instructor."
+)
 
 
 def _png_data_uri(image_bgr: np.ndarray, max_w: int = 320) -> str:
@@ -43,7 +52,7 @@ def _header() -> str:
         "<table width='100%' style='margin-bottom:6px'><tr>"
         f"<td width='70'>{left}</td>"
         f"<td style='text-align:center'><b style='font-size:11pt;letter-spacing:1px'>{ORG_NAME.upper()}</b><br/>"
-        "<span style='color:#555'>SDD-MDAS · Military Drill Analysis System</span></td>"
+        f"<span style='color:#555'>{tr('SDD-MDAS · Military Drill Analysis System')}</span></td>"
         f"<td width='70' style='text-align:right'>{right}</td></tr></table><hr/>"
     )
 
@@ -58,37 +67,34 @@ def build_html(
         value = "" if r.get("value") is None else f"{r['value']:.0f} {r.get('unit', '')}"
         rows.append(
             f"<tr><td style='background:{STATUS_COLOURS[r['status']]};color:white;text-align:center;font-weight:bold'>"
-            f"{STATUS_LABELS[r['status']]}</td><td>{html.escape(r['title'])}<br/><i style='color:#666'>"
-            f"“{html.escape(r.get('instruction', ''))}”</i></td><td>{value}</td><td>{html.escape(r.get('target') or '')}</td>"
-            f"<td>{html.escape(r.get('view') or '')}</td><td>{html.escape(r.get('ref') or '')}</td></tr>"
+            f"{tr(STATUS_LABELS[r['status']])}</td><td>{html.escape(tr(r['title']))}<br/><i style='color:#666'>"
+            f"“{html.escape(tr(r.get('instruction', '')))}”</i></td><td>{value}</td><td>{html.escape(r.get('target') or '')}</td>"
+            f"<td>{html.escape(tr(r.get('view') or ''))}</td><td>{html.escape(r.get('ref') or '')}</td></tr>"
         )
     pics = "".join(
-        f"<td style='padding:4px;text-align:center'><img src='{_png_data_uri(img)}' height='220'/><br/>{html.escape(view)}</td>"
+        f"<td style='padding:4px;text-align:center'><img src='{_png_data_uri(img)}' height='220'/><br/>{html.escape(tr(view))}</td>"
         for view, img in snapshots.items()
     )
     score_txt = "–" if score is None else f"{score:.0f}"
     return f"""
 <html><body style="font-family:'Segoe UI',sans-serif;font-size:10pt">
 {_header()}
-<h2 style="margin:0">Drill Evaluation Report</h2>
+<h2 style="margin:0">{tr('Drill Evaluation Report')}</h2>
 <p style="color:#555;margin-top:2px">{datetime.now():%d %b %Y, %H:%M}</p>
 <table cellpadding="4" style="margin-bottom:8px">
-<tr><td><b>Cadet</b></td><td>{html.escape(cadet)}</td><td width="30"></td><td><b>Unit</b></td><td>{html.escape(unit)}</td></tr>
-<tr><td><b>Position</b></td><td>{html.escape(position)}</td><td></td><td><b>Instructor</b></td><td>{html.escape(instructor)}</td></tr>
-<tr><td><b>Recognised as</b></td><td>{html.escape(detected)}</td><td></td><td><b>Source</b></td><td>{html.escape(source)}</td></tr>
+<tr><td><b>{tr('Cadet')}</b></td><td>{html.escape(cadet)}</td><td width="30"></td><td><b>{tr('Unit')}</b></td><td>{html.escape(unit)}</td></tr>
+<tr><td><b>{tr('Position')}</b></td><td>{html.escape(position)}</td><td></td><td><b>{tr('Instructor')}</b></td><td>{html.escape(instructor)}</td></tr>
+<tr><td><b>{tr('Recognised as')}</b></td><td>{html.escape(detected)}</td><td></td><td><b>{tr('Source')}</b></td><td>{html.escape(tr(source))}</td></tr>
 </table>
-<p style="font-size:20pt;font-weight:bold;color:{colour};margin:6px 0">Score {score_txt} — {verdict}</p>
+<p style="font-size:20pt;font-weight:bold;color:{colour};margin:6px 0">{tr('Score')} {score_txt} — {tr(verdict)}</p>
 <table><tr>{pics}</tr></table>
 <table border="1" cellspacing="0" cellpadding="5" width="100%" style="border-collapse:collapse;border-color:#ccc">
-<tr style="background:#e8e1cf"><th>Result</th><th>Check</th><th>Measured</th><th>Target</th><th>Camera</th><th>Précis</th></tr>
+<tr style="background:#e8e1cf"><th>{tr('Result')}</th><th>{tr('Check')}</th><th>{tr('Measured')}</th><th>{tr('Target')}</th><th>{tr('Camera')}</th><th>{tr('Précis')}</th></tr>
 {"".join(rows)}
 </table>
-{f'<h3 style="margin:12px 0 4px 0">Coaching: path to a perfect position</h3>{coaching}' if coaching else ""}
-<p style="color:#666;font-size:8.5pt">Measurements are converted from pixels using the cadet's height and are approximate
-(about ±10%) without floor-calibrated cameras. "INSTRUCTOR" items cannot be judged by camera. "NO VIEW" means no camera
-had a clear view of that body part. Salute checks marked "standard practice" are not spelled out in the précis and should be
-confirmed by the instructor.</p>
-<p style="color:#666;font-size:8pt;text-align:center">{ORG_NAME} — Automated drill evaluation</p>
+{f'<h3 style="margin:12px 0 4px 0">{tr('Coaching: path to a perfect position')}</h3>{coaching}' if coaching else ""}
+<p style="color:#666;font-size:8.5pt">{html.escape(tr(FOOTNOTE), quote=False)}</p>
+<p style="color:#666;font-size:8pt;text-align:center">{ORG_NAME} — {tr('Automated drill evaluation')}</p>
 </body></html>"""
 
 

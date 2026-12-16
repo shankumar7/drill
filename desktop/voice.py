@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from backend.i18n import t as tr
 import logging
 import queue
 
@@ -54,7 +55,7 @@ class RecognitionWorker(QThread):
 
     def _enroll(self, audio) -> None:
         if len(audio) < 8000:  # under 0.5 s: too short to characterise a voice
-            self.status.emit("Too short: say the command again")
+            self.status.emit(tr('Too short: say the command again'))
             return
         self._clips.append(self.encoder.embed(audio))
         self.enroll_progress.emit(len(self._clips), self.ENROLL_CLIPS)
@@ -65,13 +66,13 @@ class RecognitionWorker(QThread):
 
     def run(self) -> None:
         try:
-            self.status.emit("Loading voice model…")
+            self.status.emit(tr('Loading voice model…'))
             self.recognizer.load()
         except Exception as exc:  # noqa: BLE001
             LOGGER.exception("Voice model failed to load")
-            self.failed.emit(f"Voice model not available ({type(exc).__name__}: {exc})")
+            self.failed.emit(tr('Voice model not available ({0}: {1})', type(exc).__name__, exc))
             return
-        self.status.emit("Listening…")
+        self.status.emit(tr('Listening…'))
         while True:
             audio = self.jobs.get()
             if audio is None:
@@ -83,7 +84,7 @@ class RecognitionWorker(QThread):
                 if self.settings.voice_lock and self.profile.enrolled:
                     score = self.profile.score(self.encoder.embed(audio))
                     if score < self.settings.voice_threshold:
-                        self.status.emit(f"Ignored: not the instructor's voice ({score:.2f})")
+                        self.status.emit(tr("Ignored: not the instructor's voice ({0:.2f})", score))
                         continue
                 text = self.recognizer.transcribe(audio)
             except Exception:  # noqa: BLE001 - keep listening
@@ -123,7 +124,7 @@ class VoiceListener(QObject):
             return
         device = QMediaDevices.defaultAudioInput()
         if device.isNull():
-            self.status.emit("No microphone found")
+            self.status.emit(tr('No microphone found'))
             return
         fmt = QAudioFormat()
         fmt.setSampleRate(SAMPLE_RATE)
@@ -145,7 +146,7 @@ class VoiceListener(QObject):
         self.worker.start()
         self.timer.start(40)
         self.active = True
-        self.status.emit(f"Mic: {device.description()}")
+        self.status.emit(tr('Mic: {0}', device.description()))
 
     def enroll(self) -> None:
         """Record the instructor's voice: the next few spoken commands become the profile."""
@@ -178,7 +179,7 @@ class VoiceListener(QObject):
             self.worker.stop()
             retire(self.worker)
             self.worker = None
-        self.status.emit("Voice off")
+        self.status.emit(tr('Voice off'))
 
     def _pump(self) -> None:
         if self.io is None or self.worker is None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from backend.i18n import t as tr
 from pathlib import Path
 
 import cv2
@@ -65,15 +66,11 @@ class CalibrationPage(QWidget):
         self.points: list[tuple[float, float]] = []
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 16, 20, 16)
-        title = QLabel("Floor calibration")
+        title = QLabel(tr('Floor calibration'))
         title.setObjectName("PageTitle")
         root.addWidget(title)
         help_text = QLabel(
-            "Place four markers at the corners of a measured rectangle on the parade ground. For each camera, "
-            "load a frame and click the markers in order: 1 front-right, 2 front-left, 3 rear-left, 4 rear-right "
-            "(“front” = the side the squad faces). Do this once after the cameras are mounted. Click the same four "
-            "physical markers in both cameras: with both calibrated, live mode uses the floor position to follow "
-            "the same cadet in each, and measures height."
+            tr('Place four markers at the corners of a measured rectangle on the parade ground. For each camera, load a frame and click the markers in order: 1 front-right, 2 front-left, 3 rear-left, 4 rear-right (“front” = the side the squad faces). Do this once after the cameras are mounted. Click the same four physical markers in both cameras: with both calibrated, live mode uses the floor position to follow the same cadet in each, and measures height.')
         )
         help_text.setWordWrap(True)
         help_text.setObjectName("Muted")
@@ -87,23 +84,23 @@ class CalibrationPage(QWidget):
         self.width = QDoubleSpinBox()
         self.width.setRange(50, 5000)
         self.width.setValue(200)
-        self.width.setSuffix(" cm wide")
+        self.width.setSuffix(tr(' cm wide'))
         self.depth = QDoubleSpinBox()
         self.depth.setRange(50, 5000)
         self.depth.setValue(200)
-        self.depth.setSuffix(" cm deep")
-        form.addRow("Camera", self.camera)
-        form.addRow("Rectangle", self.width)
+        self.depth.setSuffix(tr(' cm deep'))
+        form.addRow(tr('Camera'), self.camera)
+        form.addRow(tr('Rectangle'), self.width)
         form.addRow("", self.depth)
         bar.addLayout(form)
         buttons = QVBoxLayout()
-        grab = QPushButton("Grab frame from live camera")
+        grab = QPushButton(tr('Grab frame from live camera'))
         grab.clicked.connect(self._grab_live)
-        load = QPushButton("Load frame from video or image…")
+        load = QPushButton(tr('Load frame from video or image…'))
         load.clicked.connect(self._load_file)
-        undo = QPushButton("Undo last point")
+        undo = QPushButton(tr('Undo last point'))
         undo.clicked.connect(self._undo)
-        self.save_btn = QPushButton("Save calibration")
+        self.save_btn = QPushButton(tr('Save calibration'))
         self.save_btn.setObjectName("Primary")
         self.save_btn.clicked.connect(self._save)
         for b in (grab, load, undo, self.save_btn):
@@ -124,7 +121,7 @@ class CalibrationPage(QWidget):
 
     def _refresh_saved(self) -> None:
         names = sorted(p.stem for p in calibration_dir().glob("*.yaml"))
-        self.saved.setText("Calibrated cameras: " + (", ".join(names) if names else "none yet") + f"   ({calibration_dir()})")
+        self.saved.setText(tr('Calibrated cameras: ') + (", ".join(names) if names else tr('none yet')) + f"   ({calibration_dir()})")
 
     def set_image(self, image: np.ndarray) -> None:
         self.image = image
@@ -136,20 +133,20 @@ class CalibrationPage(QWidget):
         role = self.camera.currentText().strip()
         dev = self.settings.cameras.get(role, "").strip()
         if not dev:
-            QMessageBox.information(self, "No camera", f"No camera is assigned as '{role}'. Assign it on the Cameras page first.")
+            QMessageBox.information(self, tr('No camera'), tr("No camera is assigned as '{0}'. Assign it on the Cameras page first.", role))
             return
         cap = open_capture(parse_device(dev))
         ok, frame = cap.read()
         cap.release()
         if not ok:
-            QMessageBox.warning(self, "Camera", f"Could not read from camera {dev}.")
+            QMessageBox.warning(self, tr('Camera'), tr('Could not read from camera {0}.', dev))
             return
         kw = self.settings.camera_kwargs(role)
         self.orientation = {"rotation": kw["rotation"], "mirror": kw["mirror"]}
         self.set_image(orient(frame, kw["rotation"], kw["mirror"]))
 
     def _load_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Video or image", "", "Media (*.mp4 *.avi *.mov *.mkv *.jpg *.jpeg *.png)")
+        path, _ = QFileDialog.getOpenFileName(self, tr('Video or image'), "", "Media (*.mp4 *.avi *.mov *.mkv *.jpg *.jpeg *.png)")
         if not path:
             return
         if path.lower().endswith((".jpg", ".jpeg", ".png")):
@@ -160,7 +157,7 @@ class CalibrationPage(QWidget):
             cap.release()
             image = image if ok else None
         if image is None:
-            QMessageBox.warning(self, "Load", "Could not read that file.")
+            QMessageBox.warning(self, tr('Load'), tr('Could not read that file.'))
             return
         role = Path(path).stem if not path.lower().endswith((".jpg", ".jpeg", ".png")) else self.camera.currentText().strip()
         self.camera.setEditText(role)
@@ -181,7 +178,7 @@ class CalibrationPage(QWidget):
 
     def _update(self) -> None:
         if self.image is None:
-            self.tile.clear_frame("Load a frame to start")
+            self.tile.clear_frame(tr('Load a frame to start'))
             self.status.setText("")
             self.save_btn.setEnabled(False)
             return
@@ -196,7 +193,7 @@ class CalibrationPage(QWidget):
             cv2.polylines(img, [pts], True, (240, 240, 240), 2 * scale, cv2.LINE_AA)
         self.tile.show_frame(img)
         n = len(self.points)
-        self.status.setText(f"Click mark {n + 1}: {MARK_NAMES[n]}" if n < 4 else "All four marks set. Save the calibration.")
+        self.status.setText(tr('Click mark {0}: {1}', n + 1, MARK_NAMES[n]) if n < 4 else tr('All four marks set. Save the calibration.'))
         self.save_btn.setEnabled(n == 4)
 
     def _save(self) -> None:
@@ -208,11 +205,10 @@ class CalibrationPage(QWidget):
             cal.mapper.rotation = self.orientation["rotation"]
             cal.mapper.mirror = self.orientation["mirror"]
         except ValueError as exc:
-            QMessageBox.warning(self, "Calibration", str(exc))
+            QMessageBox.warning(self, tr('Calibration'), str(exc))
             return
         cal.save(calibration_dir())
         self.status.setText(
-            f"Saved {cal.camera}. Four marks fit the mapping exactly, so check it: stand on a known spot "
-            "and check that live mode keeps the same person locked in both cameras and shows a sensible height."
+            tr('Saved {0}. Four marks fit the mapping exactly, so check it: stand on a known spot and check that live mode keeps the same person locked in both cameras and shows a sensible height.', cal.camera)
         )
         self._refresh_saved()

@@ -6,6 +6,7 @@ The splash has a timeout so it can never hang forever.
 
 from __future__ import annotations
 
+from backend.i18n import t as tr
 import logging
 import threading
 from dataclasses import dataclass, field
@@ -56,11 +57,11 @@ class StartupLoader(QThread):
                 self.result.coach_ready = True
             else:
                 self.result.coach_ready = False
-                self._warn("AI coach is not set up: using drill cues")
+                self._warn(tr('AI coach is not set up: using drill cues'))
         except Exception as exc:  # noqa: BLE001 - the coach falls back to drill cues
             LOGGER.info("AI coach warm-up skipped", exc_info=True)
             self.result.coach_ready = False
-            self._warn(f"AI coach unavailable ({type(exc).__name__}): using drill cues")
+            self._warn(tr('AI coach unavailable ({0}): using drill cues', type(exc).__name__))
 
     def _load_pose(self) -> None:
         try:
@@ -73,25 +74,25 @@ class StartupLoader(QThread):
             self.result.pose_name = estimator.name
         except Exception as exc:  # noqa: BLE001 - the first evaluation will retry
             LOGGER.warning("Pose warm-up failed", exc_info=True)
-            self._warn(f"Pose model not loaded ({type(exc).__name__}): it will load on first evaluation")
+            self._warn(tr('Pose model not loaded ({0}): it will load on first evaluation', type(exc).__name__))
 
     def run(self) -> None:
         try:
             coach = None
             if self.settings.coach_ai:
-                self.progress.emit(10, "Starting AI coach…")
+                self.progress.emit(10, tr('Starting AI coach…'))
                 coach = threading.Thread(target=self._load_coach, daemon=True, name="coach-warm")
                 coach.start()
-            self.progress.emit(25, "Loading pose model on GPU…")
+            self.progress.emit(25, tr('Loading pose model on GPU…'))
             self._load_pose()
-            self.progress.emit(70, "Pose model ready" if self.result.pose_name else "Pose model unavailable")
+            self.progress.emit(70, tr('Pose model ready') if self.result.pose_name else tr('Pose model unavailable'))
             if coach is not None:
-                self.progress.emit(75, "Waiting for AI coach…")
+                self.progress.emit(75, tr('Waiting for AI coach…'))
                 coach.join()
-                self.progress.emit(95, "AI coach ready" if self.result.coach_ready else "AI coach unavailable")
+                self.progress.emit(95, tr('AI coach ready') if self.result.coach_ready else tr('AI coach unavailable'))
         except Exception as exc:  # noqa: BLE001 - never block startup
             LOGGER.exception("Startup loader failed")
-            self._warn(f"Startup error: {exc}")
+            self._warn(tr('Startup error: {0}', exc))
         self.done.emit(self.result)
 
 
@@ -165,7 +166,7 @@ class SplashScreen(QWidget):
             pix = QPixmap(str(ASSETS / "logo.png"))
         self.ring = LogoRing(pix)
         lay.addWidget(self.ring, 0, Qt.AlignmentFlag.AlignHCenter)
-        title = QLabel("Drill Evaluation")
+        title = QLabel(tr("Drill Evaluation"))
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet("font-size: 22pt; font-weight: 600; color: #223;")
         lay.addWidget(title)
@@ -174,7 +175,7 @@ class SplashScreen(QWidget):
         sub.setStyleSheet("color: #667;")
         lay.addWidget(sub)
         lay.addStretch(1)
-        self.status = QLabel("Starting…")
+        self.status = QLabel(tr('Starting…'))
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(self.status)
         self.warnings = QLabel("")
@@ -234,7 +235,7 @@ class SplashScreen(QWidget):
         if self._result is not None:
             self._result.warnings.append("Startup timed out: remaining services keep loading")
         LOGGER.warning("Startup timed out")
-        self._finish(self._result or StartupResult(warnings=["Startup timed out"]))
+        self._finish(self._result or StartupResult(warnings=[tr('Startup timed out')]))
 
     def _finish(self, result) -> None:
         if self._finished:

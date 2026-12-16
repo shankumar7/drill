@@ -7,6 +7,7 @@ has no extra dependency and works normally when Ollama is not installed.
 
 from __future__ import annotations
 
+from backend.i18n import t as tr
 import ipaddress
 import json
 import os
@@ -125,14 +126,14 @@ class LocalModel:
             tags = self._request("/api/tags", timeout=2.0)
         except (OSError, ValueError, urllib.error.URLError):
             if _installed_exe() is None:
-                return False, "The AI coach is not set up yet: run start_ai_coach.ps1 once."
-            return False, "Ollama is installed but did not start; try Test AI coach again."
+                return False, tr("The AI coach is not set up yet: run start_ai_coach.ps1 once.")
+            return False, tr("Ollama is installed but did not start; try Test AI coach again.")
         names = [m["name"] for m in tags.get("models", [])]
         wanted = self.name if ":" in self.name else self.name + ":latest"
         if wanted not in names:
             have = ", ".join(names) or "none"
-            return False, f"Model {self.name} is not downloaded (installed: {have}). Run: ollama pull {self.name}"
-        return True, f"Ready: {self.name} on this PC"
+            return False, tr("Model {0} is not downloaded (installed: {1}). Run: ollama pull {0}", self.name, have)
+        return True, tr("Ready: {0} on this PC", self.name)
 
     def warm(self) -> None:
         """Load the model into GPU memory now, so the first coaching is quick."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from backend.i18n import t as tr
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
@@ -51,7 +52,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = settings or Settings.load()
         self.store = store or Store(data_dir() / "drill.db")
-        self.setWindowTitle("SDD-MDAS — Military Drill Evaluation · " + ORG_NAME)
+        self.setWindowTitle(tr('SDD-MDAS — Military Drill Evaluation · ') + ORG_NAME)
         self.resize(1440, 880)
 
         central = QWidget()
@@ -68,7 +69,7 @@ class MainWindow(QMainWindow):
         logos = QHBoxLayout()
         logos.setSpacing(10)
         logos.addStretch(1)
-        for path, size, tip in ((SDD_LOGO, 72, ORG_NAME), (LOGO, 80, "Military Drill Analysis System")):
+        for path, size, tip in ((SDD_LOGO, 72, ORG_NAME), (LOGO, 80, tr('Military Drill Analysis System'))):
             if Path(path).exists():
                 logo = QLabel()
                 logo.setToolTip(tip)
@@ -77,10 +78,10 @@ class MainWindow(QMainWindow):
                 logos.addWidget(logo)
         logos.addStretch(1)
         side.addLayout(logos)
-        app_title = QLabel("Drill Evaluation")
+        app_title = QLabel(tr("Drill Evaluation"))
         app_title.setObjectName("AppTitle")
         app_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        subtitle = QLabel("SDD · MCEME\nFoot drill · Drill précis")
+        subtitle = QLabel(tr('SDD · MCEME\nFoot drill · Drill précis'))
         subtitle.setObjectName("AppSubtitle")
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         side.addWidget(app_title)
@@ -113,26 +114,26 @@ class MainWindow(QMainWindow):
         self.nav = QButtonGroup(self)
         for i, (name, label, shortcut) in enumerate(PAGES):
             self.pages.addWidget(self.page_widgets[name])
-            btn = QPushButton(label)
+            btn = QPushButton(tr(label))
             btn.setIcon(nav_icon(name))
             btn.setIconSize(QSize(22, 22))
             btn.setCheckable(True)
-            btn.setToolTip(f"{label}  ({shortcut})")
+            btn.setToolTip(f"{tr(label)}  ({shortcut})")
             self.nav.addButton(btn, i)
             side.addWidget(btn)
             QShortcut(QKeySequence(shortcut), self, activated=lambda i=i: self.show_page(i))
         side.addStretch(1)
-        self.mic_btn = QPushButton("Voice commands: off")
+        self.mic_btn = QPushButton(tr('Voice commands: off'))
         self.mic_btn.setCheckable(True)
         self.mic_btn.setIcon(nav_icon("mic"))
         self.mic_btn.setIconSize(QSize(22, 22))
-        self.mic_btn.setToolTip("Listen for the instructor's drill commands (Savdhan, Vishram, Aaram se, Salute, Tej chaal, Dheere chaal, Tham)")
+        self.mic_btn.setToolTip(tr("Listen for the instructor's drill commands (Savdhan, Vishram, Aaram se, Salute, Tej chaal, Dheere chaal, Tham)"))
         side.addWidget(self.mic_btn)
-        self.enroll_btn = QPushButton("Enrol instructor voice")
-        self.enroll_btn.setToolTip("Say 5 drill commands so only your voice is obeyed")
+        self.enroll_btn = QPushButton(tr('Enrol instructor voice'))
+        self.enroll_btn.setToolTip(tr('Say 5 drill commands so only your voice is obeyed'))
         self.enroll_btn.clicked.connect(self._enroll_voice)
         side.addWidget(self.enroll_btn)
-        self.lock_box = QCheckBox("Obey only enrolled voice")
+        self.lock_box = QCheckBox(tr('Obey only enrolled voice'))
         self.lock_box.setChecked(self.settings.voice_lock)
         self.lock_box.setStyleSheet("color: #e6dcc3; padding: 2px 18px;")
         self.lock_box.toggled.connect(self._lock_toggled)
@@ -143,7 +144,7 @@ class MainWindow(QMainWindow):
         side.addWidget(self.voice_text)
         self.voice = VoiceListener(self.settings, self)
         self.voice.status.connect(lambda t: self.voice_text.setText(t))
-        self.voice.heard.connect(lambda t: self.voice_text.setText(f"Heard: {t}"))
+        self.voice.heard.connect(lambda t: self.voice_text.setText(tr('Heard: {0}', t)))
         self.voice.command.connect(self._voice_command)
         self.voice.enroll_progress.connect(self._enroll_progress)
         self.voice.enrolled.connect(self._enroll_done)
@@ -158,7 +159,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.pages, 1)
         self.setCentralWidget(central)
         self.evaluate.refresh_cadets()
-        self.model_status = "Pose model: loading…"
+        self.model_status = tr('Pose model: loading…')
         self._update_footer()
         self.show_page(0)
 
@@ -166,27 +167,27 @@ class MainWindow(QMainWindow):
         self.warmup = ModelWarmup(self.settings)
         if startup is not None:  # the splash already loaded the services
             if startup.pose_name:
-                self.model_status = f"Pose model ready ({startup.pose_name.split(':')[0]})"
+                self.model_status = tr('Pose model ready ({0})', startup.pose_name.split(':')[0])
             else:
-                self.model_status = "Pose model: will load on first evaluation"
+                self.model_status = tr('Pose model: will load on first evaluation')
             if startup.warnings:
                 self.model_status += "\n⚠ " + "\n⚠ ".join(startup.warnings)
             self._update_footer()
             for w in startup.warnings:
                 self.statusBar().showMessage("⚠ " + w, 15000)
         else:
-            self.warmup.ready.connect(lambda name: self._set_model_status(f"Pose model ready ({name.split(':')[0]})"))
-            self.warmup.failed.connect(lambda _msg: self._set_model_status("Pose model: will load on first evaluation"))
+            self.warmup.ready.connect(lambda name: self._set_model_status(tr('Pose model ready ({0})', name.split(':')[0])))
+            self.warmup.failed.connect(lambda _msg: self._set_model_status(tr('Pose model: will load on first evaluation')))
             self.warmup.start()
 
     def _toggle_voice(self, on: bool) -> None:
-        self.mic_btn.setText("Voice commands: on" if on else "Voice commands: off")
+        self.mic_btn.setText(tr('Voice commands: on') if on else tr('Voice commands: off'))
         if on:
             self.voice.start()
             if not self.voice.active:  # no microphone
                 self.mic_btn.blockSignals(True)
                 self.mic_btn.setChecked(False)
-                self.mic_btn.setText("Voice commands: off")
+                self.mic_btn.setText(tr('Voice commands: off'))
                 self.mic_btn.blockSignals(False)
         else:
             self.voice.stop()
@@ -196,15 +197,15 @@ class MainWindow(QMainWindow):
             self.mic_btn.setChecked(True)
         if not self.voice.active:
             return
-        self.voice_text.setText("Enrolling: loading models…")
+        self.voice_text.setText(tr('Enrolling: loading models…'))
         self.voice.enroll()
 
     def _enroll_progress(self, done: int, needed: int) -> None:
-        self.voice_text.setText(f"Enrolling instructor voice: say a command ({done}/{needed})")
+        self.voice_text.setText(tr('Enrolling instructor voice: say a command ({0}/{1})', done, needed))
 
     def _enroll_done(self) -> None:
-        self.voice_text.setText("Instructor voice enrolled")
-        self.enroll_btn.setText("Re-enrol instructor voice")
+        self.voice_text.setText(tr('Instructor voice enrolled'))
+        self.enroll_btn.setText(tr('Re-enrol instructor voice'))
 
     def _lock_toggled(self, on: bool) -> None:
         self.settings.voice_lock = on
@@ -217,7 +218,7 @@ class MainWindow(QMainWindow):
         self.show_page_named("evaluate")
         msg = self.evaluate.apply_voice_command(cmd.position, cmd.halt)
         self.voice_text.setText(f"🎤 {msg}")
-        self.statusBar().showMessage(f"Voice command: {msg}", 8000)
+        self.statusBar().showMessage(tr('Voice command: {0}', msg), 8000)
 
     def _settings_saved(self) -> None:
         self.history.refresh()
@@ -225,10 +226,10 @@ class MainWindow(QMainWindow):
         self.record.fps.setValue(int(self.settings.record_fps))
         if not self.warmup.isRunning():  # load the (possibly changed) pose model in the background
             retire(self.warmup)
-            self._set_model_status("Pose model: loading…")
+            self._set_model_status(tr('Pose model: loading…'))
             self.warmup = ModelWarmup(self.settings)
-            self.warmup.ready.connect(lambda name: self._set_model_status(f"Pose model ready ({name.split(':')[0]})"))
-            self.warmup.failed.connect(lambda _msg: self._set_model_status("Pose model: will load on first evaluation"))
+            self.warmup.ready.connect(lambda name: self._set_model_status(tr('Pose model ready ({0})', name.split(':')[0])))
+            self.warmup.failed.connect(lambda _msg: self._set_model_status(tr('Pose model: will load on first evaluation')))
             self.warmup.start()
 
     def _set_model_status(self, text: str) -> None:
@@ -239,7 +240,7 @@ class MainWindow(QMainWindow):
         gpu = gpu_name()
         cams = sum(1 for d in self.settings.cameras.values() if d.strip())
         self.footer.setText(
-            f"{'● GPU: ' + gpu if gpu else '● CPU mode'}\n{cams} camera(s) assigned\n{self.model_status}"
+            tr('{0}\n{1} camera(s) assigned\n{2}', '● GPU: ' + gpu if gpu else tr('● CPU mode'), cams, self.model_status)
         )
 
     def show_page_named(self, name: str) -> None:
@@ -250,7 +251,7 @@ class MainWindow(QMainWindow):
             from PySide6.QtWidgets import QMessageBox
 
             answer = QMessageBox.question(
-                self, "Unsaved settings", "Save your changes to the settings?",
+                self, tr('Unsaved settings'), tr('Save your changes to the settings?'),
                 QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
             )  # fmt: skip
             if answer == QMessageBox.StandardButton.Cancel:

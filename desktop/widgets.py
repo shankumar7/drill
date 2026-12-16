@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from backend.i18n import t as tr
 import numpy as np
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QImage, QPixmap
@@ -92,7 +93,7 @@ class CameraTile(QLabel):
         self._pixmap = None
         self._set_aspect(None)
         self.setPixmap(QPixmap())
-        self.setText(text or f"{self.title.capitalize()} camera\nno video")
+        self.setText(text or tr('{0} camera\nno video', tr(self.title.capitalize())))
 
     def show_frame(self, image_bgr: np.ndarray) -> None:
         self._pixmap = to_pixmap(image_bgr)
@@ -121,7 +122,7 @@ class ScoreBadge(QFrame):
         super().__init__()
         self.setObjectName("Card")
         layout = QVBoxLayout(self)
-        self.position = QLabel("No evaluation yet")
+        self.position = QLabel(tr('No evaluation yet'))
         self.position.setStyleSheet("font-size: 12pt; font-weight: 600;")
         self.score = QLabel("–")
         self.score.setStyleSheet("font-size: 34pt; font-weight: 700;")
@@ -134,16 +135,16 @@ class ScoreBadge(QFrame):
             layout.addWidget(w)
 
     def set_result(self, title: str, score: float | None, verdict: str, detail: str) -> None:
-        self.position.setText(title)
+        self.position.setText(tr(title))
         self.score.setText("–" if score is None else f"{score:.0f}")
         colour = VERDICT_COLOURS.get(verdict, STATUS_COLOURS["fail"])
-        self.verdict.setText(verdict)
+        self.verdict.setText(tr(verdict))
         self.verdict.setStyleSheet(f"font-size: 11pt; font-weight: 700; color: {colour};")
         self.score.setStyleSheet(f"font-size: 34pt; font-weight: 700; color: {colour};")
         self.detail.setText(detail)
 
-    def clear(self, text: str = "No evaluation yet") -> None:
-        self.position.setText(text)
+    def clear(self, text: str | None = None) -> None:
+        self.position.setText(text or tr("No evaluation yet"))
         self.score.setText("–")
         self.score.setStyleSheet("font-size: 34pt; font-weight: 700;")
         self.verdict.setText("")
@@ -155,7 +156,7 @@ class RuleTable(QTableWidget):
 
     def __init__(self) -> None:
         super().__init__(0, len(self.HEADERS))
-        self.setHorizontalHeaderLabels(self.HEADERS)
+        self.setHorizontalHeaderLabels([tr(h) for h in self.HEADERS])
         self.verticalHeader().setVisible(False)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -176,18 +177,18 @@ class RuleTable(QTableWidget):
         self.setRowCount(len(rules))
         for row, r in enumerate(rules):
             status = r["status"]
-            chip = QTableWidgetItem(STATUS_LABELS[status])
+            chip = QTableWidgetItem(tr(STATUS_LABELS[status]))
             chip.setForeground(QColor("white"))
             chip.setBackground(QColor(STATUS_COLOURS[status]))
             chip.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            title = QTableWidgetItem(r["title"])
+            title = QTableWidgetItem(tr(r["title"]))
             if r.get("instruction"):
-                title.setToolTip(f"“{r['instruction']}”")
+                title.setToolTip(f"“{tr(r['instruction'])}”")
             value = "" if r.get("value") is None else f"{r['value']:.0f} {r.get('unit', '')}".strip()
             ref = QTableWidgetItem(short_ref(r.get("ref") or ""))
             ref.setToolTip(r.get("ref") or "")
             cells = [chip, title, QTableWidgetItem(value), QTableWidgetItem(r.get("target") or ""),
-                     QTableWidgetItem(r.get("view") or ""), ref]  # fmt: skip
+                     QTableWidgetItem(tr(r.get("view") or "")), ref]  # fmt: skip
             for col, item in enumerate(cells):
                 self.setItem(row, col, item)
         self.resizeRowsToContents()
@@ -196,7 +197,7 @@ class RuleTable(QTableWidget):
 def short_ref(ref: str) -> str:
     """'LO 1.1.1 para 21' -> 'LO 1.1.1 ¶21'; 'standard practice (...)' -> 'std practice'."""
     if ref.startswith("standard practice"):
-        return "std practice*"
+        return tr('std practice*')
     return ref.replace(" para ", " ¶")
 
 
@@ -240,12 +241,12 @@ def coaching_html(coaching) -> str:
         parts.append(f"<p style='margin:6px 0 0 0;color:{STATUS_COLOURS['pass']}'>✓ {esc(', '.join(coaching.good))}</p>")
     if coaching.instructor_checks:
         parts.append(
-            f"<p style='margin:4px 0 0 0;color:{STATUS_COLOURS['not_measurable']}'>Instructor to check: "
+            f"<p style='margin:4px 0 0 0;color:{STATUS_COLOURS['not_measurable']}'>{tr('Instructor to check: ')}"
             f"{esc(', '.join(coaching.instructor_checks))}</p>"
         )
     if coaching.not_seen:
-        parts.append(f"<p style='margin:4px 0 0 0;color:{MUTED}'>Not seen by any camera: {esc(', '.join(coaching.not_seen))}</p>")
-    foot = esc(coaching.source) + (f" — {esc(coaching.note)}" if coaching.note else "")
+        parts.append(f"<p style='margin:4px 0 0 0;color:{MUTED}'>{tr('Not seen by any camera: ')}{esc(', '.join(coaching.not_seen))}</p>")
+    foot = esc(tr(coaching.source)) + (f" — {esc(coaching.note)}" if coaching.note else "")
     parts.append(f"<p style='margin:6px 0 0 0;color:{MUTED};font-size:8.5pt'><span style='color:{OLIVE}'>●</span> {foot}</p>")
     return "".join(parts)
 
@@ -261,12 +262,12 @@ class CoachPanel(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 8, 10, 8)
         head = QHBoxLayout()
-        self.title = QLabel("Coach")
+        self.title = QLabel(tr('Coach'))
         self.title.setStyleSheet("font-size: 11pt; font-weight: 700;")
         self.state = QLabel("")
         self.state.setObjectName("Muted")
-        self.ask_btn = QPushButton("✨ Ask AI coach")
-        self.ask_btn.setToolTip("Let the local AI model on this PC phrase the coaching (Settings → AI coach).")
+        self.ask_btn = QPushButton(tr('✨ Ask AI coach'))
+        self.ask_btn.setToolTip(tr('Let the local AI model on this PC phrase the coaching (Settings → AI coach).'))
         head.addWidget(self.title)
         head.addWidget(self.state, 1)
         head.addWidget(self.ask_btn)
@@ -278,17 +279,18 @@ class CoachPanel(QFrame):
         layout.addWidget(self.body, 1)
         self.clear()
 
-    def clear(self, text: str = "Corrections towards a perfect position appear here after an evaluation.") -> None:
-        self.title.setText("Coach")
+    def clear(self, text: str | None = None) -> None:
+        text = text or tr("Corrections towards a perfect position appear here after an evaluation.")
+        self.title.setText(tr('Coach'))
         self.state.setText("")
         self.body.setHtml(f"<p style='color:{MUTED}'>{text}</p>")
         self.ask_btn.setEnabled(False)
 
     def show_coaching(self, coaching) -> None:
-        self.title.setText(f"Coach — path to a perfect {coaching.position.split(' (')[0]}")
+        self.title.setText(tr('Coach — path to a perfect {0}', coaching.position.split(' (')[0]))
         self.state.setText("")
         self.body.setHtml(coaching_html(coaching))
 
     def set_busy(self, busy: bool) -> None:
-        self.state.setText("AI coach is writing…" if busy else "")
+        self.state.setText(tr('AI coach is writing…') if busy else "")
         self.ask_btn.setEnabled(not busy)

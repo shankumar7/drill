@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from backend.i18n import t as tr
 import threading
 import time
 
@@ -83,33 +84,33 @@ class CameraCard(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         title = QHBoxLayout()
-        name = QLabel(f"USB camera {device}" if device.isdigit() else device.replace("\\", "/").rsplit("/", 1)[-1])
+        name = QLabel(tr('USB camera {0}', device) if device.isdigit() else device.replace("\\", "/").rsplit("/", 1)[-1])
         name.setStyleSheet("font-weight: 600;")
         name.setToolTip(device)
-        remove = QPushButton("Remove")
-        remove.setToolTip("Remove from this list")
+        remove = QPushButton(tr('Remove'))
+        remove.setToolTip(tr('Remove from this list'))
         remove.clicked.connect(lambda: on_remove(self))
         title.addWidget(name, 1)
         title.addWidget(remove)
         layout.addLayout(title)
         self.tile = CameraTile(device)
         self.tile.setMinimumSize(220, 124)
-        self.tile.clear_frame("Waiting for picture…")
+        self.tile.clear_frame(tr('Waiting for picture…'))
         layout.addWidget(CameraGrid([self.tile]), 1)
         row = QHBoxLayout()
         self.role = QComboBox()
-        self.role.addItem("Not used", "")
+        self.role.addItem(tr('Not used'), "")
         for r in ROLES:
-            self.role.addItem(r.capitalize(), r)
+            self.role.addItem(tr(r.capitalize()), r)
         self.role.setCurrentIndex(max(self.role.findData(role), 0))
         self.previous_role = self.role.currentData()
         self.rotation = QComboBox()
         for deg in ROTATIONS:
-            self.rotation.addItem(f"Rotate {deg}°", deg)
+            self.rotation.addItem(tr('Rotate {0}°', deg), deg)
         self.rotation.setCurrentIndex(max(self.rotation.findData(rotation), 0))
-        self.mirror = QCheckBox("Mirror")
+        self.mirror = QCheckBox(tr('Mirror'))
         self.mirror.setChecked(mirror)
-        row.addWidget(QLabel("Role"))
+        row.addWidget(QLabel(tr('Role')))
         row.addWidget(self.role, 1)
         row.addWidget(self.rotation)
         row.addWidget(self.mirror)
@@ -119,7 +120,7 @@ class CameraCard(QFrame):
         from desktop.overlay import draw
 
         role = self.role.currentData()
-        label = role.upper() if role else "NOT USED"
+        label = role.upper() if role else tr('NOT USED')
         self.tile.show_frame(draw(orient(image, self.rotation.currentData(), self.mirror.isChecked()), None, label=label))
 
 
@@ -135,28 +136,26 @@ class CamerasPage(QWidget):
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 16, 20, 16)
-        title = QLabel("Cameras")
+        title = QLabel(tr('Cameras'))
         title.setObjectName("PageTitle")
         root.addWidget(title)
         intro = QLabel(
-            "Choose which camera is the front camera and which is the side camera (on the cadet's right). Swap them at any time with the dropdowns. "
-            "Rotate or mirror a camera that is mounted on its side or shows a mirror image. A video file can stand in "
-            "for a camera (it plays in a loop), which is useful for demonstrations."
+            tr("Choose which camera is the front camera and which is the side camera (on the cadet's right). Swap them at any time with the dropdowns. Rotate or mirror a camera that is mounted on its side or shows a mirror image. A video file can stand in for a camera (it plays in a loop), which is useful for demonstrations.")
         )
         intro.setWordWrap(True)
         intro.setObjectName("Muted")
         root.addWidget(intro)
 
         bar = QHBoxLayout()
-        self.detect_btn = QPushButton("Detect USB cameras")
+        self.detect_btn = QPushButton(tr('Detect USB cameras'))
         self.detect_btn.clicked.connect(self._detect)
         self.url = QLineEdit()
-        self.url.setPlaceholderText("rtsp://… , http://phone-ip:8080/video , or a video file")
-        add = QPushButton("Add")
+        self.url.setPlaceholderText(tr('rtsp://… , http://phone-ip:8080/video , or a video file'))
+        add = QPushButton(tr('Add'))
         add.clicked.connect(self._add_url)
-        browse = QPushButton("Video file…")
+        browse = QPushButton(tr('Video file…'))
         browse.clicked.connect(self._browse)
-        self.save_btn = QPushButton("Save camera roles")
+        self.save_btn = QPushButton(tr('Save camera roles'))
         self.save_btn.setObjectName("Primary")
         self.save_btn.clicked.connect(self._save)
         bar.addWidget(self.detect_btn)
@@ -215,9 +214,9 @@ class CamerasPage(QWidget):
                     other.role.setCurrentIndex(max(other.role.findData(card.previous_role or ""), 0))
                     other.role.blockSignals(False)
                     other.previous_role = other.role.currentData()
-                    swapped = other.previous_role or "not used"
+                    swapped = other.previous_role or tr('not used')
                     short = lambda d: d.replace("\\", "/").rsplit("/", 1)[-1]  # noqa: E731
-                    self.status.setText(f"{short(other.device)} is now {swapped}; {short(card.device)} is now {new}. Press Save to keep this.")
+                    self.status.setText(tr('{0} is now {1}; {2} is now {3}. Press Save to keep this.', short(other.device), swapped, short(card.device), new))
         card.previous_role = new
         self._update_summary()
 
@@ -248,8 +247,8 @@ class CamerasPage(QWidget):
         for role in ROLES:
             devs = [c.device for c in self.cards.values() if c.role.currentData() == role]
             text = ", ".join(d.replace("\\", "/").rsplit("/", 1)[-1] for d in devs) if devs else "—"
-            warn = "  ⚠ more than one camera" if len(devs) > 1 else ""
-            parts.append(f"<b>{role.capitalize()}</b>: {text}{warn}")
+            warn = tr('  ⚠ more than one camera') if len(devs) > 1 else ""
+            parts.append(f"<b>{tr(role.capitalize())}</b>: {text}{warn}")
         self.summary.setText("&nbsp;&nbsp;·&nbsp;&nbsp;".join(parts))
 
     # --------------------------------------------------------------- actions
@@ -257,7 +256,7 @@ class CamerasPage(QWidget):
     def _detect(self) -> None:
         self._stop_preview()
         self.detect_btn.setEnabled(False)
-        self.status.setText("Looking for USB cameras…")
+        self.status.setText(tr('Looking for USB cameras…'))
         self.detector = DetectWorker()
         self.detector.found.connect(self._on_detected)
         self.detector.start()
@@ -269,7 +268,7 @@ class CamerasPage(QWidget):
             if info.snapshot is not None:
                 self.cards[info.device].show_image(info.snapshot)
         self.status.setText(
-            f"Found {len(cameras)} USB camera(s)." if cameras else "No USB cameras found. Check the cables, or add a stream URL."
+            tr('Found {0} USB camera(s).', len(cameras)) if cameras else tr('No USB cameras found. Check the cables, or add a stream URL.')
         )
         self._update_summary()
         self._start_preview()
@@ -283,7 +282,7 @@ class CamerasPage(QWidget):
             self._update_summary()
 
     def _browse(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Video to use as a camera", "", "Video (*.mp4 *.avi *.mov *.mkv)")
+        path, _ = QFileDialog.getOpenFileName(self, tr('Video to use as a camera'), "", "Video (*.mp4 *.avi *.mov *.mkv)")
         if path:
             self.url.setText(path)
             self._add_url()
@@ -291,9 +290,9 @@ class CamerasPage(QWidget):
     def _save(self) -> None:
         assignment = self.assignment()
         problems = [p for p in validate_roles(assignment) if "No camera" not in p]
-        problems += [f"{role.capitalize()} has more than one camera" for role, dev in assignment.items() if "," in dev]
+        problems += [tr('{0} has more than one camera', tr(role.capitalize())) for role, dev in assignment.items() if "," in dev]
         if problems:
-            QMessageBox.warning(self, "Camera roles", "\n".join(problems))
+            QMessageBox.warning(self, tr('Camera roles'), "\n".join(problems))
             return
         s = self.settings
         s.cameras = assignment
@@ -306,7 +305,7 @@ class CamerasPage(QWidget):
                 s.camera_mirror[role] = card.mirror.isChecked()
         s.save()
         used = [f"{r} = {d.replace(chr(92), '/').rsplit('/', 1)[-1]}" for r, d in assignment.items() if d]
-        self.status.setText("Saved: " + (", ".join(used) if used else "no cameras assigned"))
+        self.status.setText(tr('Saved: ') + (", ".join(used) if used else tr('no cameras assigned')))
         self.saved.emit()
 
     # --------------------------------------------------------------- preview
@@ -316,7 +315,7 @@ class CamerasPage(QWidget):
             return
         self.preview = PreviewWorker(list(self.cards))
         self.preview.frame.connect(self._on_frame)
-        self.preview.failed.connect(lambda dev: self.cards[dev].tile.clear_frame("Cannot open this camera") if dev in self.cards else None)
+        self.preview.failed.connect(lambda dev: self.cards[dev].tile.clear_frame(tr('Cannot open this camera')) if dev in self.cards else None)
         self.preview.start()
 
     def _stop_preview(self) -> None:

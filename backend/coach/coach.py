@@ -15,6 +15,7 @@ Two layers, so coaching is always available and never wrong about the facts:
 
 from __future__ import annotations
 
+from backend.i18n import t_in
 import json
 import re
 from dataclasses import asdict, dataclass, field
@@ -25,6 +26,11 @@ STATUS_ORDER = {"fail": 0, "marginal": 1}
 # rule id -> (cue when the value is too high, cue when it is too low).
 # Written as words of command a cadet can act on at once; {side} is filled in.
 CUES: dict[str, tuple[str, str]] = {
+    "cadence": ("Slow the pace to the standard rate.", "Quicken the pace to the standard rate."),
+    "cadence_slow": ("Slow down: march at the slow-march rate.", "Quicken up to the slow-march rate."),
+    "pace_length": ("Shorten the pace to 30 inches.", "Lengthen the pace to 30 inches."),
+    "arm_swing_forward": ("Swing the arm no higher than shoulder level.", "Swing the arm forward up to shoulder level."),
+    "arms_still_slow_march": ("Keep the arms steady at the sides.", ""),
     "heels_together": ("Bring the heels together until they touch.", ""),
     "feet_30_degrees": (
         "Turn the toes in: the feet open to 30°, no wider.",
@@ -68,6 +74,11 @@ CUES: dict[str, tuple[str, str]] = {
 # and used wrong words, so these tables are the only source for those languages.
 # To be proofread once by an instructor.
 CUES_HINDI: dict[str, tuple[str, str]] = {
+    "cadence": ("रफ़्तार धीमी करें, तय कदम प्रति मिनट पर चलें।", "रफ़्तार बढ़ाएँ, तय कदम प्रति मिनट पर चलें।"),
+    "cadence_slow": ("धीरे चलें: धीरे चाल की रफ़्तार रखें।", "धीरे चाल की रफ़्तार तक बढ़ाएँ।"),
+    "pace_length": ("कदम छोटा करें: 30 इंच।", "कदम लंबा करें: 30 इंच।"),
+    "arm_swing_forward": ("बाज़ू कंधे से ऊपर न ले जाएँ।", "बाज़ू आगे कंधे की ऊँचाई तक लाएँ।"),
+    "arms_still_slow_march": ("बाज़ू बगल में स्थिर रखें।", ""),
     "heels_together": ("दोनों एड़ियाँ मिला लें, एड़ी से एड़ी छूनी चाहिए।", ""),
     "feet_30_degrees": ("पंजे अंदर लाएँ: पंजों का कोण 30 डिग्री, इससे अधिक नहीं।", "पंजे बाहर खोलें: पंजों का कोण 30 डिग्री, एड़ियाँ मिली हुई।"),
     "left_knee_braced": ("", "बायाँ घुटना कसकर सीधा रखें, घुटने की कटोरी ऊपर खींचें।"),
@@ -90,6 +101,11 @@ CUES_HINDI: dict[str, tuple[str, str]] = {
     "salute_forearm_angle": ("कोहनी और मोड़ें: हाथ भौंह के पास लाएँ।", "कोहनी थोड़ी खोलें: कलाई सिर की ओर तिरछी।"),
 }
 CUES_HINGLISH: dict[str, tuple[str, str]] = {
+    "cadence": ("Raftar dheemi karo, tay kadam per minute par chalo.", "Raftar badhao, tay kadam per minute par chalo."),
+    "cadence_slow": ("Dheere chalo: dheere chal ki raftar rakho.", "Dheere chal ki raftar tak badhao."),
+    "pace_length": ("Kadam chhota karo: 30 inch.", "Kadam lamba karo: 30 inch."),
+    "arm_swing_forward": ("Baju kandhe se upar mat le jao.", "Baju aage kandhe ki unchai tak lao."),
+    "arms_still_slow_march": ("Baju bagal mein sthir rakho.", ""),
     "heels_together": ("Dono erhiyan mila lo, erhi se erhi chhuni chahiye.", ""),
     "feet_30_degrees": ("Panje andar lao: panjon ka angle 30 degree, isse zyada nahi.", "Panje bahar kholo: panjon ka angle 30 degree, erhiyan mili hui."),
     "left_knee_braced": ("", "Bayan ghutna kas ke seedha rakho, ghutne ki katori upar khincho."),
@@ -171,16 +187,17 @@ class Coaching:
     source: str = "drill cues"  # or "AI coach (<model>)"
     note: str = ""  # why the AI answer was not used, etc.
     corrections: list[Correction] = field(default_factory=list)
+    language: str = "English"
 
     def as_text(self) -> str:
         lines = [self.summary]
         lines += [f"{i}. {s}" for i, s in enumerate(self.steps, 1)]
         if self.good:
-            lines.append("Good: " + ", ".join(self.good) + ".")
+            lines.append(t_in(self.language, "Good: ") + ", ".join(self.good) + ".")
         if self.instructor_checks:
-            lines.append("Instructor to check: " + ", ".join(self.instructor_checks) + ".")
+            lines.append(t_in(self.language, "Instructor to check: ") + ", ".join(self.instructor_checks) + ".")
         if self.not_seen:
-            lines.append("Not seen by any camera: " + ", ".join(self.not_seen) + ".")
+            lines.append(t_in(self.language, "Not seen by any camera: ") + ", ".join(self.not_seen) + ".")
         return "\n".join(lines)
 
 
@@ -234,13 +251,13 @@ def rule_coaching(result, language: str = "English") -> Coaching:
 
     text = TEXT.get(language, TEXT["English"])
     fixes = corrections(result)
-    good = [r.rule.title for r in result.rules if r.status == "pass"]
-    instructor = [r.rule.title for r in result.rules
+    good = [t_in(language, r.rule.title) for r in result.rules if r.status == "pass"]
+    instructor = [t_in(language, r.rule.title) for r in result.rules
                   if r.status == "not_measurable" or "confirm with instructor" in r.rule.ref]
-    not_seen = [r.rule.title for r in result.rules if r.status == "not_evaluable"]
+    not_seen = [t_in(language, r.rule.title) for r in result.rules if r.status == "not_evaluable"]
     verdict = result.verdict
     if verdict == "WRONG POSITION" and result.detected is not None:
-        summary = text["wrong"].format(detected=POSITION_TITLES[result.detected], position=result.title)
+        summary = text["wrong"].format(detected=t_in(language, POSITION_TITLES[result.detected]), position=t_in(language, result.title))
     elif verdict == "NOT EVALUABLE":
         summary = text["unseen"]
     elif not fixes and verdict == "INCOMPLETE":
@@ -249,11 +266,11 @@ def rule_coaching(result, language: str = "English") -> Coaching:
         summary = text["perfect"]
     else:
         n = len(fixes)
-        summary = text["fixes"].format(n=n, s="s" if n != 1 else "", position=result.title)
+        summary = text["fixes"].format(n=n, s="s" if n != 1 else "", position=t_in(language, result.title))
     steps = [f"{_cue(c, language)} {_detail(c, language)}" for c in fixes]
     source = "drill cues" if language == "English" else f"drill cues ({language})"
     return Coaching(
-        result.title, verdict, result.score, summary, steps, good, instructor, not_seen, source=source, corrections=fixes,
+        t_in(language, result.title), verdict, result.score, summary, steps, good, instructor, not_seen, source=source, corrections=fixes, language=language,
     )  # fmt: skip
 
 

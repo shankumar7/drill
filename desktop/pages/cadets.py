@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from backend.i18n import t as tr
 import numpy as np
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
@@ -41,16 +42,16 @@ class PhotoSlot(QWidget):
         self.image: np.ndarray | None = None
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
-        title = QLabel(SIDE_TITLES[side])
+        title = QLabel(tr(SIDE_TITLES[side]))
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.view = QLabel()
         self.view.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.view.setFixedSize(150, 150)
         self.view.setStyleSheet("background: #20261b; color: #cfd6bf; border-radius: 6px;")
-        cap = QPushButton("Capture")
+        cap = QPushButton(tr('Capture'))
         cap.setObjectName("Primary")
         cap.clicked.connect(lambda: on_capture(self))
-        load = QPushButton("From file…")
+        load = QPushButton(tr('From file…'))
         load.clicked.connect(self._load)
         row = QHBoxLayout()
         row.addWidget(cap)
@@ -64,7 +65,7 @@ class PhotoSlot(QWidget):
         self.image = image
         if image is None:
             self.view.clear()
-            self.view.setText("no photo")
+            self.view.setText(tr('no photo'))
             return
         self.view.setPixmap(
             to_pixmap(image).scaled(150, 150, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
@@ -73,11 +74,11 @@ class PhotoSlot(QWidget):
     def _load(self) -> None:
         import cv2
 
-        path, _ = QFileDialog.getOpenFileName(self, f"{SIDE_TITLES[self.side]} photo", "", "Images (*.jpg *.jpeg *.png *.bmp)")
+        path, _ = QFileDialog.getOpenFileName(self, tr('{0} photo', tr(SIDE_TITLES[self.side])), "", "Images (*.jpg *.jpeg *.png *.bmp)")
         if path:
             image = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
             if image is None:
-                QMessageBox.warning(self, "Photo", "That file is not a readable image.")
+                QMessageBox.warning(self, tr('Photo'), tr('That file is not a readable image.'))
             else:
                 self.set_image(image)
 
@@ -88,7 +89,7 @@ class CadetDialog(QDialog):
 
     def __init__(self, parent, cadet: Cadet | None = None, default_height: float = 172.0, settings: Settings | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Edit cadet" if cadet else "Register cadet")
+        self.setWindowTitle(tr('Edit cadet') if cadet else tr('Register cadet'))
         self.setMinimumSize(1000, 660)
         self.settings = settings or Settings.load()
         self.camera = None
@@ -104,11 +105,11 @@ class CadetDialog(QDialog):
         self.height.setRange(120, 220)
         self.height.setSuffix(" cm")
         self.height.setValue(cadet.height_cm if cadet else default_height)
-        form.addRow("Name", self.name)
-        form.addRow("Number", self.number)
-        form.addRow("Unit", self.unit)
-        form.addRow("Height", self.height)
-        hint = QLabel("Height sets the measurement scale for single-camera footage.")
+        form.addRow(tr('Name'), self.name)
+        form.addRow(tr('Number'), self.number)
+        form.addRow(tr('Unit'), self.unit)
+        form.addRow(tr('Height'), self.height)
+        hint = QLabel(tr('Height sets the measurement scale for single-camera footage.'))
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
         form.addRow(hint)
@@ -121,11 +122,11 @@ class CadetDialog(QDialog):
             dev = self.settings.cameras.get(role, "").strip()
             if dev and dev not in seen:
                 seen.add(dev)
-                self.cam_choice.addItem(f"{role} camera ({dev})", dev)
+                self.cam_choice.addItem(tr('{0} camera ({1})', role, dev), dev)
         for i in range(4):
             if str(i) not in seen:
-                self.cam_choice.addItem(f"USB camera {i}", str(i))
-        self.cam_btn = QPushButton("Start camera")
+                self.cam_choice.addItem(tr('USB camera {0}', i), str(i))
+        self.cam_btn = QPushButton(tr('Start camera'))
         self.cam_btn.clicked.connect(self._toggle_camera)
         cam_row.addWidget(self.cam_choice, 1)
         cam_row.addWidget(self.cam_btn)
@@ -133,7 +134,7 @@ class CadetDialog(QDialog):
         self.preview = CameraTile("photo")
         self.preview.setMinimumSize(320, 240)
         left.addWidget(self.preview, 1)
-        tip = QLabel("Turn the cadet to each side and press Capture under that photo. Photos are stored only on this PC.")
+        tip = QLabel(tr('Turn the cadet to each side and press Capture under that photo. Photos are stored only on this PC.'))
         tip.setObjectName("Muted")
         tip.setWordWrap(True)
         left.addWidget(tip)
@@ -174,9 +175,9 @@ class CadetDialog(QDialog):
         try:
             self.camera = LiveCameraSource(parse_device(dev), "photo", **kwargs)
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "Camera", f"{exc}\n\nIf the Record or Evaluate page is using this camera, disconnect it there first.")
+            QMessageBox.warning(self, tr('Camera'), tr('{0}\n\nIf the Record or Evaluate page is using this camera, disconnect it there first.', exc))
             return
-        self.cam_btn.setText("Stop camera")
+        self.cam_btn.setText(tr('Stop camera'))
         self.timer.start()
 
     def _stop_camera(self) -> None:
@@ -184,7 +185,7 @@ class CadetDialog(QDialog):
         if self.camera is not None:
             self.camera.close()
             self.camera = None
-        self.cam_btn.setText("Start camera")
+        self.cam_btn.setText(tr('Start camera'))
 
     def _tick(self) -> None:
         frame = self.camera.latest() if self.camera else None
@@ -194,18 +195,18 @@ class CadetDialog(QDialog):
 
     def _capture(self, slot: PhotoSlot) -> None:
         if self.camera is None or self.last_frame is None:
-            QMessageBox.information(self, "Capture", "Start the camera first (or use From file…).")
+            QMessageBox.information(self, tr('Capture'), tr('Start the camera first (or use From file…).'))
             return
         slot.set_image(self.last_frame.copy())
 
     # result -----------------------------------------------------------------
     def _accept(self) -> None:
         if not self.name.text().strip():
-            QMessageBox.warning(self, "Name required", "Enter the cadet's name.")
+            QMessageBox.warning(self, tr('Name required'), tr("Enter the cadet's name."))
             return
-        missing = [SIDE_TITLES[s] for s, slot in self.slots.items() if slot.image is None]
+        missing = [tr(SIDE_TITLES[s]) for s, slot in self.slots.items() if slot.image is None]
         if missing and self.settings.require_all_photos:
-            QMessageBox.warning(self, "Photos required", f"Take all four photos first. Missing: {', '.join(missing)}.")
+            QMessageBox.warning(self, tr('Photos required'), tr('Take all four photos first. Missing: {0}.', ', '.join(missing)))
             return
         if missing and QMessageBox.question(
             self, "Photos missing", f"No photo yet for: {', '.join(missing)}.\n\nSave the cadet anyway?"
@@ -239,18 +240,18 @@ class CadetsPage(QWidget):
         self.default_height = default_height
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 16, 20, 16)
-        title = QLabel("Cadets")
+        title = QLabel(tr('Cadets'))
         title.setObjectName("PageTitle")
         root.addWidget(title)
         bar = QHBoxLayout()
-        add = QPushButton("Register cadet")
+        add = QPushButton(tr('Register cadet'))
         add.setObjectName("Primary")
         add.clicked.connect(self._add)
-        edit = QPushButton("Edit")
+        edit = QPushButton(tr('Edit'))
         edit.clicked.connect(self._edit)
-        delete = QPushButton("Delete")
+        delete = QPushButton(tr('Delete'))
         delete.clicked.connect(self._delete)
-        legacy = QPushButton("Import from old app…")
+        legacy = QPushButton(tr('Import from old app…'))
         legacy.clicked.connect(self._import_legacy)
         for w in (add, edit, delete):
             bar.addWidget(w)
@@ -259,7 +260,7 @@ class CadetsPage(QWidget):
         root.addLayout(bar)
         self.table = QTableWidget(0, 6)
         self.table.setAlternatingRowColors(True)
-        self.table.setHorizontalHeaderLabels(["Name", "Number", "Unit", "Height (cm)", "Photos", "Evaluations"])
+        self.table.setHorizontalHeaderLabels([tr('Name'), tr('Number'), tr('Unit'), tr('Height (cm)'), tr('Photos'), tr('Evaluations')])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -316,14 +317,14 @@ class CadetsPage(QWidget):
             try:
                 delete_photos(data_dir(), cid)
             except OSError as exc:  # the cadet is gone; leftover files are not worth stopping for
-                QMessageBox.warning(self, "Photos", f"{cadet.name} was deleted, but the photo folder could not be removed:\n{exc}")
+                QMessageBox.warning(self, tr('Photos'), tr('{0} was deleted, but the photo folder could not be removed:\n{1}', cadet.name, exc))
             self.refresh()
             self.changed.emit()
 
     def _import_legacy(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Old app database (cadets.db)", "", "SQLite (*.db)")
+        path, _ = QFileDialog.getOpenFileName(self, tr('Old app database (cadets.db)'), "", "SQLite (*.db)")
         if path:
             n = self.store.import_legacy(path)
-            QMessageBox.information(self, "Import", f"Imported {n} cadet(s). PINs from the old app are not imported.")
+            QMessageBox.information(self, tr('Import'), tr('Imported {0} cadet(s). PINs from the old app are not imported.', n))
             self.refresh()
             self.changed.emit()

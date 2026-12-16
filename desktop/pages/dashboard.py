@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from backend.i18n import t as tr
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -84,9 +85,9 @@ class DashboardPage(QWidget):
         org = QLabel(ORG_NAME.upper())
         org.setStyleSheet("color: #e8e1cf; font-size: 9pt; font-weight: 700; letter-spacing: 2px;")
         text.addWidget(org)
-        title = QLabel("Military Drill Evaluation")
+        title = QLabel(tr('Military Drill Evaluation'))
         title.setStyleSheet("color: white; font-size: 20pt; font-weight: 700;")
-        sub = QLabel("Automatic, précis-based assessment of foot drill for individual cadets, with a front and a side camera")
+        sub = QLabel(tr('Automatic, précis-based assessment of foot drill for individual cadets, with a front and a side camera'))
         sub.setStyleSheet("color: #e8e1cf; font-size: 10.5pt;")
         self.greeting = QLabel("")
         self.greeting.setStyleSheet("color: #cfd6bf; font-size: 9.5pt;")
@@ -100,8 +101,8 @@ class DashboardPage(QWidget):
             sdd.setPixmap(QPixmap(str(SDD_LOGO)).scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
             h.addWidget(sdd)
         actions = QVBoxLayout()
-        for label, page, primary in (("Evaluate a cadet", "evaluate", True), ("Set up cameras", "cameras", False)):
-            b = QPushButton(label)
+        for label, page, primary in ((tr('Evaluate a cadet'), "evaluate", True), (tr('Set up cameras'), "cameras", False)):
+            b = QPushButton(tr(label))
             b.setObjectName("HeroPrimary" if primary else "HeroButton")
             b.clicked.connect(lambda _=False, p=page: self.navigate.emit(p))
             actions.addWidget(b)
@@ -111,10 +112,10 @@ class DashboardPage(QWidget):
         stats = QGridLayout()
         stats.setSpacing(12)
         self.cards = {
-            "cadets": StatCard("Cadets on the roster"),
-            "evaluations": StatCard("Evaluations saved"),
-            "pass_rate": StatCard("Pass rate"),
-            "week": StatCard("Evaluations in the last 7 days"),
+            "cadets": StatCard(tr('Cadets on the roster')),
+            "evaluations": StatCard(tr('Evaluations saved')),
+            "pass_rate": StatCard(tr('Pass rate')),
+            "week": StatCard(tr('Evaluations in the last 7 days')),
         }
         for i, card in enumerate(self.cards.values()):
             stats.addWidget(card, 0, i)
@@ -125,10 +126,10 @@ class DashboardPage(QWidget):
         recent_card = QFrame()
         recent_card.setObjectName("Card")
         rc = QVBoxLayout(recent_card)
-        rc.addWidget(self._section("Recent evaluations"))
+        rc.addWidget(self._section(tr('Recent evaluations')))
         self.recent = QTableWidget(0, 5)
         self.recent.setAlternatingRowColors(True)
-        self.recent.setHorizontalHeaderLabels(["When", "Cadet", "Position", "Score", "Result"])
+        self.recent.setHorizontalHeaderLabels([tr('When'), tr('Cadet'), tr('Position'), tr('Score'), tr('Result')])
         self.recent.verticalHeader().setVisible(False)
         self.recent.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.recent.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
@@ -141,7 +142,7 @@ class DashboardPage(QWidget):
         system_card = QFrame()
         system_card.setObjectName("Card")
         sc = QVBoxLayout(system_card)
-        sc.addWidget(self._section("System"))
+        sc.addWidget(self._section(tr('System')))
         self.system = QLabel("")
         self.system.setWordWrap(True)
         self.system.setTextFormat(Qt.TextFormat.RichText)
@@ -164,24 +165,24 @@ class DashboardPage(QWidget):
         passed = sum(r["passed"] for r in results)
         week_ago = datetime.now() - timedelta(days=7)
         week = sum(1 for r in results if datetime.fromisoformat(r["created_at"]) >= week_ago)
-        self.cards["cadets"].set(str(len(cadets)), f"{len({c.unit for c in cadets if c.unit})} unit(s)" if cadets else "add them on the Cadets page")
-        self.cards["evaluations"].set(str(n), f"{len({r['cadet_id'] for r in results if r['cadet_id']})} cadet(s) evaluated")
-        self.cards["pass_rate"].set(f"{100 * passed / n:.0f}%" if n else "–", f"{passed} of {n} passed" if n else "no results yet")
+        self.cards["cadets"].set(str(len(cadets)), tr('{0} unit(s)', len({c.unit for c in cadets if c.unit})) if cadets else tr('add them on the Cadets page'))
+        self.cards["evaluations"].set(str(n), tr('{0} cadet(s) evaluated', len({r['cadet_id'] for r in results if r['cadet_id']})))
+        self.cards["pass_rate"].set(f"{100 * passed / n:.0f}%" if n else "–", tr('{0} of {1} passed', passed, n) if n else tr('no results yet'))
         self.cards["week"].set(str(week), "")
         hour = datetime.now().hour
-        part = "morning" if hour < 12 else "afternoon" if hour < 17 else "evening"
+        part = tr("morning" if hour < 12 else "afternoon" if hour < 17 else "evening")
         who = f", {self.settings.instructor}" if self.settings.instructor else ""
-        self.greeting.setText(f"Good {part}{who}." + (f"  Unit: {self.settings.unit}" if self.settings.unit else ""))
+        self.greeting.setText(tr('Good {0}{1}.', part, who) + (tr('  Unit: {0}', self.settings.unit) if self.settings.unit else ""))
 
         self.recent.setRowCount(min(n, 8))
         for i, r in enumerate(results[:8]):
             verdict = r["verdict"]
             cells = [
                 r["created_at"].replace("T", " ")[:16],
-                r["cadet_name"] or "(deleted)",
-                POSITION_TITLES.get(Position(r["position"]), r["position"]),
+                r["cadet_name"] or tr('(deleted)'),
+                tr(POSITION_TITLES.get(Position(r["position"]), r["position"])),
                 "–" if r["score"] is None else f"{r['score']:.0f}",
-                verdict,
+                tr(verdict),
             ]
             for col, text in enumerate(cells):
                 item = QTableWidgetItem(text)
@@ -192,16 +193,16 @@ class DashboardPage(QWidget):
         gpu = gpu_name()
         assigned = [f"{role} ({dev})" for role, dev in self.settings.cameras.items() if dev.strip()]
         calibrated = sorted(p.stem for p in (data_dir() / "calibration").glob("*.yaml"))
-        model = {"auto": "automatic (RTMPose with feet, else YOLO11)", "rtmpose": "RTMPose with feet", "yolo": "YOLO11"}.get(
+        model = {"auto": tr('automatic (RTMPose with feet, else YOLO11)'), "rtmpose": tr('RTMPose with feet'), "yolo": "YOLO11"}.get(
             self.settings.pose_model, self.settings.pose_model
         )
         ok, warn = "#2e7d32", "#b7791f"
         lines = [
-            f"<b>Processor:</b> <span style='color:{ok if gpu else warn}'>{gpu or 'CPU only (slower; standing positions)'}</span>",
-            f"<b>Pose model:</b> {model}",
-            f"<b>Cameras assigned:</b> <span style='color:{ok if assigned else warn}'>{', '.join(assigned) or 'none (Cameras page)'}</span>",
-            f"<b>Floor-calibrated:</b> <span style='color:{ok if calibrated else warn}'>{', '.join(calibrated) or 'none (needed for height measurement)'}</span>",
-            f"<b>Quick-march standard:</b> {self.settings.paces_per_min:g} paces/min",
-            f"<b>Data folder:</b> <span style='color:{MUTED}'>{data_dir()}</span>",
+            f"<b>{tr('Processor')}:</b> <span style='color:{(ok if gpu else warn)}'>{gpu or tr('CPU only (slower; standing positions)')}</span>",
+            tr('<b>Pose model:</b> {0}', model),
+            f"<b>{tr('Cameras assigned')}:</b> <span style='color:{(ok if assigned else warn)}'>{', '.join(assigned) or tr('none (Cameras page)')}</span>",
+            f"<b>{tr('Floor-calibrated')}:</b> <span style='color:{(ok if calibrated else warn)}'>{', '.join(calibrated) or tr('none (needed for height measurement)')}</span>",
+            tr('<b>Quick-march standard:</b> {0:g} paces/min', self.settings.paces_per_min),
+            f"<b>{tr('Data folder')}:</b> <span style='color:{MUTED}'>{data_dir()}</span>",
         ]
         self.system.setText("<br/><br/>".join(lines))

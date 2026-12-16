@@ -61,7 +61,8 @@ class Settings:
     coach_ai: bool = True
     coach_model: str = "qwen2.5:7b"
     coach_url: str = "http://127.0.0.1:11434"
-    coach_language: str = "English"  # English | Hindi | Hinglish
+    coach_language: str = "English"  # English | Hindi | Hinglish: the language of the whole app
+    ask_language: bool = True  # ask for the language at every start, until one is made the default
     voice_model: str = "small"  # Whisper size for voice commands: base | small | medium
     voice_lock: bool = True  # obey only the enrolled instructor voice (once one is enrolled)
     voice_threshold: float = 0.35  # speaker match needed (cosine similarity)
