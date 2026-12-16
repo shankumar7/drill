@@ -465,6 +465,7 @@ CATALOG: dict[str, tuple[str, str]] = {
     "No Hindi voice": ("हिंदी आवाज़ नहीं है", "Hindi awaaz nahi hai"),
     "Windows has no Hindi voice yet. Open Settings → Time & language → Speech → Add voices, add Hindi, then press the button again.": ("Windows में अभी हिंदी आवाज़ नहीं है। Settings → Time & language → Speech → Add voices खोलें, Hindi जोड़ें, फिर बटन दोबारा दबाएँ।", "Windows mein abhi Hindi awaaz nahi hai. Settings → Time & language → Speech → Add voices kholo, Hindi jodo, phir button dobara dabao."),
     # ---------------- live-only screen
+    "Nothing was recorded.": ("कुछ रिकॉर्ड नहीं हुआ।", "Kuch record nahi hua."),
     '1. Cadet': ('1. कैडेट', '1. Cadet'),
     '2. Drill': ('2. ड्रिल', '2. Drill'),
     '3. Start': ('3. शुरू करें', '3. Shuru karo'),

@@ -307,3 +307,47 @@ def test_starting_without_cameras_offers_the_cameras_page(app, tmp_path, monkeyp
     window.evaluate.run_btn.click()
     assert window.evaluate.live is None and window.pages.currentWidget() is window.cameras
     window.close()
+
+
+def test_a_take_is_one_click_to_start_and_one_to_stop(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("DRILLEVAL_HOME", str(tmp_path))
+    import time
+
+    import cv2
+    import numpy as np
+
+    from backend.store.db import Store
+    from desktop.pages import record as page_module
+    from desktop.settings import Settings
+
+    for role in ("front", "side"):  # video files stand in for the two cameras
+        out = cv2.VideoWriter(str(tmp_path / f"{role}.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 30, (320, 240))
+        for i in range(30):
+            out.write(np.full((240, 320, 3), i * 8, np.uint8))
+        out.release()
+
+    class NoPopUps:
+        def __init__(self, *args):
+            raise AssertionError("recording a take must not open a pop-up")
+
+        question = information = warning = critical = __init__
+
+    monkeypatch.setattr(page_module, "QMessageBox", NoPopUps)
+    settings = Settings(cameras={r: str(tmp_path / f"{r}.mp4") for r in ("front", "side")}, recordings_dir=str(tmp_path / "rec"))
+    page = page_module.RecordPage(Store(tmp_path / "drill.db"), settings)
+    page.show()
+    page.connect_btn.click()
+    deadline = time.time() + 20
+    while not page.record_btn.isEnabled() and time.time() < deadline:
+        app.processEvents()
+    for take in (1, 2):
+        page.record_btn.click()
+        assert page.recorder.recording
+        time.sleep(0.6)
+        page.record_btn.click()
+        folder = tmp_path / "rec" / "Dataset" / "Savdhan" / f"take_{take}"
+        assert not page.recorder.recording and (folder / "front.mp4").exists() and (folder / "side.mp4").exists()
+        assert f"take_{take}" in page.status.text()
+    page.close_cameras()
+    page.shutdown()
+    page.store.close()

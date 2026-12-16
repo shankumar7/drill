@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from backend.media.cameras import ROLES
-from backend.media.recorder import MultiCamRecorder, TakeInfo, free_gb, next_take_dir, safe_name
+from backend.media.recorder import MultiCamRecorder, TakeInfo, safe_name
 from backend.store.db import Store
 from desktop.threads import retire
 from desktop.settings import PROJECT_DIR, Settings
@@ -120,6 +120,7 @@ class RecordPage(QWidget):
         self.record_btn.setEnabled(False)
         self.record_btn.clicked.connect(self._toggle_recording)
         self.status = QLabel(tr('Cameras not connected.'))
+        self.status.setWordWrap(True)
         self.status.setObjectName("Muted")
         bar.addWidget(self.connect_btn)
         bar.addWidget(self.record_btn)
@@ -230,14 +231,7 @@ class RecordPage(QWidget):
             return
         drill = safe_name(self.drill.currentText())
         root = Path(self.folder.text().strip() or DEFAULT_ROOT)
-        target = next_take_dir(root, drill)
         cadet = self.cadet.currentText() if self.cadet.currentData() is not None else ""
-        cams = ", ".join(f"{r} ({s.width}×{s.height})" for r, s in rec.stats().items())
-        question = (
-            tr('Record <b>{0}</b>{1} with {2} camera(s)?<br><br>Cameras: {3}<br>Save to: {4}<br>Free space: {5:.0f} GB', drill, tr(' for <b>') + cadet + '</b>' if cadet else '', len(rec.threads), cams, target, free_gb(root))
-        )
-        if QMessageBox.question(self, "Start recording", question) != QMessageBox.StandardButton.Yes:
-            return
         info = TakeInfo(
             drill=drill, cadet=cadet, cadet_id=self.cadet.currentData(), instructor=self.settings.instructor,
             notes=self.notes.text().strip(),
@@ -259,21 +253,15 @@ class RecordPage(QWidget):
         self.record_btn.setText(tr('●  Start recording'))
         self.connect_btn.setEnabled(True)
         if folder is None:
+            self.status.setText(tr('Nothing was recorded.'))
             return
-        lines = "<br>".join(
+        # one line on the page instead of a pop-up, so the next take can start at once
+        counts = "  ·  ".join(
             tr('{0}: {1} frames ({2:.0f} fps from the camera)', r, s.written, s.captured / duration) if duration else tr('{0}: {1} frames', r, s.written)
             for r, s in stats.items()
         )
-        self.status.setText(tr('Saved {0} of {1} ({2:.0f} s).', folder.name, folder.parent.name, duration))
+        self.status.setText(tr('Saved {0} of {1} ({2:.0f} s).', folder.name, folder.parent.name, duration) + "  " + counts)
         self.recorded.emit(str(folder))
-        box = QMessageBox(self)
-        box.setWindowTitle(tr('Recording saved'))
-        box.setText(tr('Saved {0:.1f} s to<br><b>{1}</b><br><br>{2}', duration, folder, lines))
-        open_btn = box.addButton(tr('Open folder'), QMessageBox.ButtonRole.ActionRole)
-        box.addButton(QMessageBox.StandardButton.Ok)
-        box.exec()
-        if box.clickedButton() is open_btn:
-            self._open(folder)
 
     def _tick(self) -> None:
         rec = self.recorder
