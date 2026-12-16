@@ -85,6 +85,9 @@ class LiveCameraSource:
     ) -> None:
         from backend.media.cameras import open_capture
 
+        stuck = self._STUCK.get(str(device))
+        if stuck is not None and stuck.is_alive():
+            raise RuntimeError(f"Camera {device!r} is still held by a read that never returned: unplug it and plug it in again, or restart the app")
         self.device = device
         self.view = view
         self.rotation = rotation
@@ -145,6 +148,8 @@ class LiveCameraSource:
             frame, self._latest = self._latest, None
         return frame
 
+    _STUCK: dict = {}  # device -> reader thread that did not end
+
     STALL_S = 2.0  # no picture for this long, even without a read error: the feed is frozen
 
     @property
@@ -165,3 +170,5 @@ class LiveCameraSource:
         self._thread.join(timeout=5.0)
         if not self._thread.is_alive():
             self._cap.release()
+        else:
+            self._STUCK[str(self.device)] = self._thread

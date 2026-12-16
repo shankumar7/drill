@@ -121,6 +121,7 @@ TEXT = {
         "unseen": "No camera saw this position clearly enough to coach it.",
         "perfect": "Perfect on every check the cameras could see. Hold it exactly like this.",
         "fixes": "{n} correction{s} to reach a perfect {position}, most important first.",
+        "incomplete": "What the cameras saw is correct, but required checks were not seen. Show those clearly and repeat.",
     },
     "Hindi": {
         "detail": "(मापा {value}, लक्ष्य {target})",
@@ -128,6 +129,7 @@ TEXT = {
         "unseen": "किसी कैमरे ने यह पोज़ीशन साफ़ नहीं देखी।",
         "perfect": "कैमरों से दिखी हर जाँच में बिल्कुल सही। ठीक ऐसे ही खड़े रहें।",
         "fixes": "सही {position} के लिए {n} सुधार, सबसे ज़रूरी पहले।",
+        "incomplete": "कैमरों ने जो देखा वह सही है, पर ज़रूरी जाँच नहीं दिखी। साफ़ दिखाकर दोबारा करें।",
     },
     "Hinglish": {
         "detail": "(naapa {value}, target {target})",
@@ -135,6 +137,7 @@ TEXT = {
         "unseen": "Kisi camera ne yeh position saaf nahi dekhi.",
         "perfect": "Camera ne jo dekha, sab bilkul sahi. Bilkul aise hi khade raho.",
         "fixes": "Perfect {position} ke liye {n} sudhar, sabse zaroori pehle.",
+        "incomplete": "Camera ne jo dekha woh sahi hai, par zaroori jaanch nahi dikhi. Saaf dikhakar dobara karo.",
     },
 }
 
@@ -232,13 +235,16 @@ def rule_coaching(result, language: str = "English") -> Coaching:
     text = TEXT.get(language, TEXT["English"])
     fixes = corrections(result)
     good = [r.rule.title for r in result.rules if r.status == "pass"]
-    instructor = [r.rule.title for r in result.rules if r.status == "not_measurable"]
+    instructor = [r.rule.title for r in result.rules
+                  if r.status == "not_measurable" or "confirm with instructor" in r.rule.ref]
     not_seen = [r.rule.title for r in result.rules if r.status == "not_evaluable"]
     verdict = result.verdict
     if verdict == "WRONG POSITION" and result.detected is not None:
         summary = text["wrong"].format(detected=POSITION_TITLES[result.detected], position=result.title)
     elif verdict == "NOT EVALUABLE":
         summary = text["unseen"]
+    elif not fixes and verdict == "INCOMPLETE":
+        summary = text["incomplete"]
     elif not fixes:
         summary = text["perfect"]
     else:
@@ -297,9 +303,24 @@ _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
 def _allowed_numbers(fact_sheet: dict) -> set[float]:
     text = json.dumps(fact_sheet, ensure_ascii=False)
-    allowed = {float(x) for x in _NUMBER.findall(text)}
-    allowed |= {float(i) for i in range(0, 11)}  # counting, "1." numbering
-    return allowed
+    return {float(x) for x in _NUMBER.findall(text)}
+
+
+_NUMBERING = re.compile(r"^\s*(?:step\s*)?\d{1,2}[.):]\s+", re.I)  # "1. " in front of a sentence is not a measurement
+
+# the body part an instruction is about: it must be the one its fault is about
+_PARTS = {
+    "heel": "heels?", "toe": "toes?|feet|foot", "knee": "knees?", "elbow": "elbows?|arms?", "arm": "arms?|elbows?",
+    "hand": "hands?|wrists?|fingers?|forefinger", "wrist": "hands?|wrists?", "chin": "chin|neck|head",
+    "neck": "neck|chin|head", "shoulder": "shoulders?", "chest": "chest|body|stomach|trunk|upright",
+    "stomach": "chest|body|stomach|trunk|upright", "pace": "pace|step|stride", "weight": "weight|body|lean",
+}
+_PRAISE = re.compile(r"\b(passed|is perfect|was perfect|perfectly|well done|excellent|flawless|no (faults|errors|mistakes))\b", re.I)
+
+
+def _same_part(cue: str, step: str) -> bool:
+    parts = [pattern for word, pattern in _PARTS.items() if re.search(rf"\b{word}s?\b", cue, re.I)]
+    return not parts or any(re.search(rf"\b({pattern})\b", step, re.I) for pattern in parts)
 
 
 _SIDE = {"left": re.compile(r"\bleft\b", re.I), "right": re.compile(r"\bright\b", re.I)}
@@ -314,18 +335,22 @@ def check_answer(answer: dict, fact_sheet: dict) -> str:
         return "no summary"
     if not isinstance(steps, list) or not all(isinstance(s, str) and s.strip() for s in steps):
         return "corrections are not a list of sentences"
+    if fact_sheet.get("verdict") != "PASS" and _PRAISE.search(summary):
+        return "the summary praises a result that did not pass"
     if len(steps) != len(fact_sheet["corrections"]):
         return f"gave {len(steps)} corrections for {len(fact_sheet['corrections'])} faults"
     if len({" ".join(x.lower().split()) for x in steps}) != len(steps):
         return "two corrections have the same instruction"
     allowed = _allowed_numbers(fact_sheet)
     for text in [summary, *steps]:
-        for n in _NUMBER.findall(str(text)):
-            if not any(abs(float(n) - a) < 0.6 for a in allowed):
+        for n in _NUMBER.findall(_NUMBERING.sub("", str(text))):
+            if not any(abs(float(n) - a) < 1e-6 for a in allowed):
                 return f"mentioned a number ({n}) that was not measured"
     for step, fact in zip(steps, fact_sheet["corrections"]):
         if len(step.split()) < 4:
             return f"instruction too vague: {step!r}"
+        if not _same_part(fact["cue"], step):
+            return f"instruction {fact['n']} is not about its fault"
         # left/right must survive exactly: a swapped side is a wrong instruction
         for side, other in (("left", "right"), ("right", "left")):
             in_cue = _SIDE[side].search(fact["cue"]) and not _SIDE[other].search(fact["cue"])
@@ -365,7 +390,7 @@ def ai_coaching(result, model, language: str = "English") -> Coaching:
         summary = f"{base.summary} {summary}"
     steps = []
     for text, c in zip(answer["corrections"], base.corrections):
-        text = text.strip().rstrip(".।")
+        text = _NUMBERING.sub("", text.strip()).rstrip(".।")
         steps.append(f"{text}. {_detail(c, language)}")
     return Coaching(
         base.position, base.verdict, base.score, summary, steps, base.good, base.instructor_checks, base.not_seen,

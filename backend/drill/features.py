@@ -117,6 +117,8 @@ def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM, foot_ratio: float | N
             f["ankle_gap_cm"] = abs(p.xy("left_ankle")[0] - p.xy("right_ankle")[0]) * cm
         if p.has("left_heel", "right_heel"):
             f["heel_gap_cm"] = abs(p.xy("left_heel")[0] - p.xy("right_heel")[0]) * cm
+        elif "ankle_gap_cm" in f:  # a model without heel points: ankles are the next best
+            f["heel_gap_cm"] = f["ankle_gap_cm"]
         if p.has("left_big_toe", "right_big_toe"):
             f["toe_gap_cm"] = abs(p.xy("left_big_toe")[0] - p.xy("right_big_toe")[0]) * cm
         if p.has("left_knee", "right_knee"):
@@ -133,7 +135,10 @@ def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM, foot_ratio: float | N
                 hips = p.mid("left_hip", "right_hip")
                 wrists = p.mid("left_wrist", "right_wrist")
                 spread = float(np.linalg.norm(p.xy("left_wrist") - p.xy("right_wrist")))
-                f["hands_clasped_behind_cm"] = (spread + abs(wrists[0] - hips[0])) * cm
+                # the small of the back is from the hip joints up to about 25 cm above them
+                above = (hips[1] - wrists[1]) * cm
+                off_height = max(0.0, -5.0 - above, above - 25.0)
+                f["hands_clasped_behind_cm"] = (spread + abs(wrists[0] - hips[0])) * cm + off_height
 
     if view == Facing.PROFILE:
         side = "left" if p.conf("left_hip") >= p.conf("right_hip") else "right"

@@ -147,6 +147,10 @@ class TargetLock:
         return True
 
     def status(self) -> str:
+        with self._mutex:
+            return self._status()
+
+    def _status(self) -> str:
         if not self.enrolled:
             if self.signal is not None and not self._signalled:
                 if self.signal.started:
@@ -160,6 +164,10 @@ class TargetLock:
 
     def camera_mode(self, view: str) -> str:
         """For the camera tile: how this camera has the cadet (face / body / position), or searching."""
+        with self._mutex:
+            return self._camera_mode(view)
+
+    def _camera_mode(self, view: str) -> str:
         if not self.enrolled and self.signal is not None and not self._signalled and view == self.signal_view:
             return "raise the OTHER hand" if self.signal.started else "raise one hand"
         st = self.views.get(view)

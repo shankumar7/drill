@@ -124,7 +124,7 @@ P = (Facing.PROFILE,)
 
 HEELS_TOGETHER = Rule(
     "heels_together", "Heels together", "donon erhian mili hui", "LO 1.1.1 para 17",
-    "ankle_gap_cm", high=18, tolerance=10, unit="cm", views=FB,
+    "heel_gap_cm", high=18, tolerance=10, unit="cm", views=FB,
 )  # fmt: skip
 FEET_30 = Rule(
     "feet_30_degrees", "Feet at 30°", "panjon ka angle 30 degree", "LO 1.1.1 para 17",
@@ -167,7 +167,7 @@ NOT_MEASURABLE = (
 
 VISHRAM_FEET = (
     Rule("heel_gap_12in", "Heels 12 inches apart", "erhi to erhi 12 inch", "LO 1.1.1 para 21",
-         "ankle_gap_cm", low=24, high=38, tolerance=10, unit="cm", views=FB),
+         "heel_gap_cm", low=24, high=38, tolerance=10, unit="cm", views=FB),
     Rule("toe_gap_18in", "Toes 18 inches apart", "panja to panja 18 inch", "LO 1.1.1 para 21",
          "toe_gap_cm", low=38, high=54, tolerance=12, unit="cm", views=F),
 )  # fmt: skip

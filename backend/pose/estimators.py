@@ -267,8 +267,9 @@ def create_estimator(kind: str = "auto", **kwargs) -> PoseEstimator:
 class PoseCache:
     """Pose results for a recorded video, computed once and stored as JSON.
 
-    Keyed by the video's size + first MB and the estimator name, so a changed
-    file or a different model never returns stale results.
+    Keyed by the video's size, modification time, first, middle and last MB, and the estimator
+    name, so a changed file or a different model does not return stale results. A damaged cache
+    file counts as "not cached".
     """
 
     def __init__(self, directory: str | Path) -> None:
@@ -277,9 +278,12 @@ class PoseCache:
 
     def _key(self, video: Path, estimator_name: str) -> Path:
         h = hashlib.sha1()
-        h.update(str(video.stat().st_size).encode())
+        stat = video.stat()
+        h.update(f"{stat.st_size}:{stat.st_mtime_ns}".encode())
         with video.open("rb") as fh:
-            h.update(fh.read(1 << 20))
+            for offset in (0, max(0, stat.st_size // 2 - (1 << 19)), max(0, stat.st_size - (1 << 20))):
+                fh.seek(offset)
+                h.update(fh.read(1 << 20))
         h.update(estimator_name.encode())
         return self.directory / f"{video.stem}-{h.hexdigest()[:16]}.json"
 
@@ -287,11 +291,15 @@ class PoseCache:
         path = self._key(Path(video), estimator_name)
         if not path.exists():
             return None
-        data = json.loads(path.read_text())
-        return {
-            int(i): [Pose(np.array(p["k"]), data["schema"], np.array(p["b"]), p["s"]) for p in poses]
-            for i, poses in data["frames"].items()
-        }
+        try:
+            data = json.loads(path.read_text())
+            return {
+                int(i): [Pose(np.array(p["k"]), data["schema"], np.array(p["b"]), p["s"]) for p in poses]
+                for i, poses in data["frames"].items()
+            }
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            LOGGER.warning("Pose cache %s is unreadable; analysing the video again", path.name)
+            return None
 
     def save(self, video: str | Path, estimator_name: str, schema: str, frames: dict[int, list[Pose]]) -> None:
         path = self._key(Path(video), estimator_name)
@@ -302,7 +310,9 @@ class PoseCache:
                 for i, poses in frames.items()
             },
         }
-        path.write_text(json.dumps(data))
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data))
+        tmp.replace(path)  # an interrupted write never leaves half a cache file
 
 
 def poses_for_video(video: str | Path, estimator: PoseEstimator, cache: PoseCache | None = None, progress=None) -> dict[int, list[Pose]]:

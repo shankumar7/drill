@@ -222,3 +222,45 @@ def test_history_shows_a_position_this_version_does_not_know(app, tmp_path):
     from desktop.pages.history import _title
 
     assert _title("savdhan") != "savdhan" and _title("from_the_future") == "from_the_future"
+
+
+def test_start_stays_disabled_until_the_old_live_worker_has_released_the_cameras(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("DRILLEVAL_HOME", str(tmp_path))
+    from PySide6.QtCore import QThread, Signal
+
+    from backend.store.db import Store
+    from desktop.pages import evaluate as page_module
+    from desktop.settings import Settings
+    import threading
+
+    release = threading.Event()
+
+    class SlowLive(QThread):
+        frames = Signal(object)
+        result = Signal(object)
+        status = Signal(str)
+        failed = Signal(str)
+
+        def __init__(self, *args):
+            super().__init__()
+
+        def run(self):
+            release.wait(10)
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(page_module, "LiveWorker", SlowLive)
+    page = page_module.EvaluatePage(Store(tmp_path / "drill.db"), Settings())
+    page.source_box.setCurrentIndex(1)
+    page._toggle_live()
+    old = page.live
+    page._toggle_live()  # stop
+    assert not page.run_btn.isEnabled() and page.live is None
+    page._toggle_live()  # an early restart is ignored
+    assert page.live is None
+    release.set()
+    old.wait(5000)
+    app.processEvents()
+    assert page.run_btn.isEnabled() and page.run_btn.text() == "Start live"
+    page.store.close()

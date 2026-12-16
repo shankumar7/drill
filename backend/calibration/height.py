@@ -22,8 +22,11 @@ STRAIGHT_KNEE_DEG = 162.0
 PLAUSIBLE_CM = (120.0, 220.0)
 
 
-def intrinsics(width: int, height: int, hfov_deg: float) -> np.ndarray:
-    f = (width / 2.0) / np.tan(np.radians(hfov_deg) / 2.0)
+def intrinsics(width: int, height: int, hfov_deg: float, rotation: int = 0) -> np.ndarray:
+    """``width``/``height`` are of the picture as used (already rotated); ``hfov_deg`` is the lens's
+    field of view along the sensor's long side, which a quarter turn puts upright."""
+    sensor_width = height if rotation in (90, 270) else width
+    f = (sensor_width / 2.0) / np.tan(np.radians(hfov_deg) / 2.0)
     return np.array([[f, 0, width / 2.0], [0, f, height / 2.0], [0, 0, 1.0]])
 
 
@@ -32,7 +35,7 @@ class CameraGeometry:
 
     def __init__(self, mapper: GroundPlaneMapper, width: int, height: int, hfov_deg: float, around_xy) -> None:
         self.mapper = mapper
-        self.k = intrinsics(width, height, hfov_deg)
+        self.k = intrinsics(width, height, hfov_deg, getattr(mapper, "rotation", 0) or 0)
         grid = np.array([[x, y] for x in np.linspace(-100, 100, 5) for y in np.linspace(-100, 100, 5)]) + around_xy
         image = cv2.perspectiveTransform(grid[None].astype(np.float64), np.linalg.inv(mapper.homography))[0]
         floor = np.column_stack([grid, np.zeros(len(grid))])
@@ -79,14 +82,16 @@ def head_and_feet(pose: Pose, shape: tuple[int, ...]) -> tuple[np.ndarray, np.nd
     knees = [k for side in ("left", "right") if (k := _knee_deg(pose, side)) is not None]
     if not knees or min(knees) < STRAIGHT_KNEE_DEG:
         return None
+    height, width = shape[:2]
     for names in (("left_heel", "right_heel"), ("left_ankle", "right_ankle")):
         if pose.has(*names, min_conf=MIN_CONF):
+            if not all(0 <= pose.xy(n)[0] < width for n in names):
+                return None  # a foot is cut off at the side: its position is a guess
             foot = pose.mid(*names)
             break
     else:
         return None
     head = pose.xy("head")
-    height, width = shape[:2]
     if head[1] < 3 or foot[1] > height - 3 or not 0 <= head[0] < width:
         return None  # cut off by the picture edge
     return head, foot

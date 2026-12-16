@@ -282,6 +282,8 @@ class EvaluatePage(QWidget):
             self.position_box.setCurrentIndex(index)
         title = POSITION_TITLES[position]
         if live_source:
+            if self.live is None and getattr(self, "_stopping", None) is not None:
+                return f"{title}: cameras are still closing, say it again"
             if self.live is None:
                 self._toggle_live()
             else:  # keep the cameras and the locked cadet; judge afresh, even for the same drill
@@ -491,13 +493,10 @@ class EvaluatePage(QWidget):
     def _toggle_live(self) -> None:
         if self.live is not None:
             self.live.stop()
-            self.live.wait(2000)
-            retire(self.live)  # closing the cameras can take longer than 2 s
-            self.live = None
-            self.cadet_box.setEnabled(True)
-            self.run_btn.setText("Start live")
-            self.progress_label.setText("Live stopped")
+            self._release_live("Live stopped")
             return
+        if getattr(self, "_stopping", None) is not None:
+            return  # the cameras of the last session are not free yet
         self._stop_playback()
         self.last_frames = {}
         for tile in self.tiles.values():
@@ -526,11 +525,36 @@ class EvaluatePage(QWidget):
         if self.live is not None:
             self.live.shown()
 
-    def _on_live_failed(self, message: str) -> None:
-        retire(self.live)  # the thread is still shutting down when this arrives
-        self.live = None
+    def _release_live(self, message: str) -> None:
+        """Let the live worker go; Start stays disabled until it has released the cameras."""
+        worker, self.live = self.live, None
+        if worker is None:
+            return
+        for signal in (worker.frames, worker.result, worker.status, worker.failed):
+            try:
+                signal.disconnect()  # nothing from the old session may reach the next one
+            except (RuntimeError, TypeError):
+                pass
         self.cadet_box.setEnabled(True)
-        self.run_btn.setText("Start live")
+        self.progress_label.setText(message)
+        if worker.isRunning():
+            self._stopping = worker
+            self.run_btn.setEnabled(False)
+            self.run_btn.setText("Stopping…")
+            worker.finished.connect(self._live_finished)
+            retire(worker)
+            if not worker.isRunning():  # ended between the check and the connect
+                self._live_finished()
+        else:
+            self._live_finished()
+
+    def _live_finished(self) -> None:
+        self._stopping = None
+        self.run_btn.setEnabled(True)
+        self.run_btn.setText("Start live" if self.source_box.currentIndex() == 1 else "Evaluate")
+
+    def _on_live_failed(self, message: str) -> None:
+        self._release_live("Live stopped")  # the thread is still shutting down when this arrives
         QMessageBox.warning(self, "Live cameras", message)
 
     def shutdown(self) -> None:

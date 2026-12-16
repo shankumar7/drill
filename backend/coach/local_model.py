@@ -7,11 +7,13 @@ has no extra dependency and works normally when Ollama is not installed.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -49,6 +51,19 @@ def _installed_exe() -> Path | None:
     return normal if normal.exists() else None
 
 
+def is_local(url: str) -> bool:
+    """Only an address on this PC: evaluation facts must never leave it."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname or ""
+        return parts.scheme in ("http", "https") and (host == "localhost" or ipaddress.ip_address(host).is_loopback)
+    except ValueError:
+        return False
+
+
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never through a system proxy
+
+
 class LocalModel:
     def __init__(self, name: str = DEFAULT_MODEL, url: str = DEFAULT_URL, timeout_s: float = 90.0) -> None:
         self.name = name
@@ -56,11 +71,13 @@ class LocalModel:
         self.timeout_s = timeout_s
 
     def _request(self, path: str, payload: dict | None = None, timeout: float | None = None) -> dict:
+        if not is_local(self.url):
+            raise ValueError("the AI coach address must be on this PC (127.0.0.1 or localhost)")
         data = None if payload is None else json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
             self.url + path, data=data, headers={"Content-Type": "application/json"}, method="POST" if data else "GET"
         )
-        with urllib.request.urlopen(req, timeout=timeout or self.timeout_s) as resp:
+        with _DIRECT.open(req, timeout=timeout or self.timeout_s) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
     def installed_models(self) -> list[str]:
@@ -82,7 +99,7 @@ class LocalModel:
         if self._running():
             return True
         exe = _installed_exe()
-        if exe is None or not self.url.startswith(("http://127.0.0.1", "http://localhost")):
+        if exe is None or not is_local(self.url):
             return False
         env = dict(os.environ)
         if exe == PORTABLE_EXE:

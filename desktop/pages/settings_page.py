@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from backend.drill.march import PACE_RATES
+from backend.coach.local_model import is_local
 from backend.store.db import snapshot
 from desktop.settings import PROJECT_DIR, Settings, data_dir
 
@@ -369,6 +370,10 @@ class SettingsPage(QWidget):
         rec_dir = self.rec_dir.text().strip()
         if rec_dir and not Path(rec_dir).is_absolute():
             QMessageBox.warning(self, "Recordings folder", "Give the full path of the recordings folder (or leave it empty).")
+            return
+        url = self.coach_url.text().strip()
+        if url and not is_local(url):
+            QMessageBox.warning(self, "AI coach address", "Use an address on this PC (127.0.0.1 or localhost), so nothing leaves the computer.")
             return
         s = self.settings
         model_before = (s.pose_model, s.rtm_mode, s.yolo_weights, s.device)
