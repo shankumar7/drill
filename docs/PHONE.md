@@ -5,11 +5,14 @@ The phone is the camera and a screen. The PC runs the pose model and the rules, 
 ## On the PC
 1. Open **Evaluate** and press **📱 Phone camera**. The page shows the address, port and a 6-digit code (new every time).
 2. The first time, Windows asks whether to allow Python on the network: allow it on **private** networks only.
+   Windows names `pythonw.exe` in that question. If the PC's Wi-Fi is marked **Public**, the phone cannot get in: change that Wi-Fi to **Private** in Windows settings.
 
 ## On the phone
 1. Join the same Wi-Fi as the PC (guest Wi-Fi often blocks phone-to-PC connections).
 2. Type the address and code, press **Connect to the PC**.
 3. Choose the cadet, the drill and where the phone stands, then **3. Start live**. Keep only the cadet in the picture until locked (with *Lock by hand signal* on, the cadet raises one hand, then the other).
+
+With the phone at the side, the hand signal has not been tried and one arm may hide the other: if the cadet does not lock, untick **Lock by hand signal** on the PC before starting.
 
 The connection is plain HTTP: the pictures and names are not encrypted, so use a network you trust.
 

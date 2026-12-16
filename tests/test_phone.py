@@ -84,6 +84,7 @@ def test_the_phone_works_the_evaluate_page(tmp_path, monkeypatch):
             made.append((cameras, phone))
 
     monkeypatch.setattr(page_module, "LiveWorker", Live)
+    monkeypatch.setattr("desktop.phone.PhoneServer", lambda hub, **kw: PhoneServer(hub, host="127.0.0.1", **kw))
     page = page_module.EvaluatePage(Store(tmp_path / "drill.db"), Settings(cameras={"front": "", "side": ""}))
     page.refresh_cadets()
     page.phone = PhoneBridge(page, port=0)
