@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from backend.i18n import language, set_language, t as tr
 from backend.store.db import Store
 from desktop.icons import nav_icon
+from desktop.speaker import CommandSpeaker
 from desktop.voice import VoiceListener
 from desktop.threads import retire, wait_all
 from desktop.pages.cadets import CadetsPage
@@ -153,6 +154,9 @@ class MainWindow(QMainWindow):
         self.voice.enroll_progress.connect(self._enroll_progress)
         self.voice.enrolled.connect(self._enroll_done)
         self.mic_btn.toggled.connect(self._toggle_voice)
+        self.speaker = CommandSpeaker(self)
+        self.speaker.speaking.connect(self.voice.set_speaking)
+        self.evaluate.call_command.connect(self._call_command)
         self.footer = QLabel("")
         self.footer.setObjectName("SidebarFooter")
         self.footer.setWordWrap(True)
@@ -217,6 +221,13 @@ class MainWindow(QMainWindow):
             self.settings.save()
         except OSError:
             pass
+
+    def _call_command(self, position) -> None:
+        if not self.speaker.say(position, lambda: self.evaluate.command_called(position)):
+            QMessageBox.information(
+                self, tr('No Hindi voice'),
+                tr('Windows has no Hindi voice yet. Open Settings → Time & language → Speech → Add voices, add Hindi, then press the button again.'),
+            )  # fmt: skip
 
     def _voice_command(self, cmd) -> None:
         self.show_page_named("evaluate")

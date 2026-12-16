@@ -5,6 +5,7 @@ from __future__ import annotations
 from backend.i18n import t as tr
 import logging
 import queue
+import time
 
 import numpy as np
 from PySide6.QtCore import QObject, QThread, QTimer, Signal
@@ -108,6 +109,8 @@ class VoiceListener(QObject):
     enroll_progress = Signal(int, int)
     enrolled = Signal()
 
+    ECHO_S = 0.8
+
     def __init__(self, settings: Settings, parent=None) -> None:
         super().__init__(parent)
         self.settings = settings
@@ -118,6 +121,15 @@ class VoiceListener(QObject):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._pump)
         self.active = False
+        self._speaking = False
+        self._deaf_until = 0.0
+
+    def set_speaking(self, speaking: bool) -> None:
+        """While the app calls a command, and for a moment after (echo), do not listen:
+        it would hear itself and take that for the instructor."""
+        self._speaking = speaking
+        if not speaking:
+            self._deaf_until = time.monotonic() + self.ECHO_S
 
     def start(self) -> None:
         if self.active:
@@ -185,6 +197,9 @@ class VoiceListener(QObject):
         if self.io is None or self.worker is None:
             return
         data = bytes(self.io.readAll())
+        if self._speaking or time.monotonic() < self._deaf_until:
+            self.segmenter = Segmenter()  # forget any half-heard phrase
+            return
         if not data:
             return
         fmt = self.fmt

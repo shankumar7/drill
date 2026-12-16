@@ -41,6 +41,7 @@ VIEWS = ("front", "side")
 
 class EvaluatePage(QWidget):
     saved = Signal()  # a result was saved to a cadet's record
+    call_command = Signal(object)  # Position to call through the speaker
 
     def __init__(self, store: Store, settings: Settings) -> None:
         super().__init__()
@@ -115,6 +116,10 @@ class EvaluatePage(QWidget):
         open_box.addLayout(open_row)
         bar.addLayout(open_box)
         bar.addStretch(1)
+        self.call_btn = QPushButton(tr('🔊 Call command'))
+        self.call_btn.setToolTip(tr('Say the commanded position through the speaker in Hindi; with live cameras, then evaluate it'))
+        self.call_btn.clicked.connect(lambda: self.call_command.emit(self._position()))
+        bar.addWidget(self.call_btn, alignment=Qt.AlignmentFlag.AlignBottom)
         bar.addWidget(self.run_btn, alignment=Qt.AlignmentFlag.AlignBottom)
         self.relock_btn = QPushButton(tr('Re-lock cadet'))
         self.relock_btn.setToolTip(tr('Live: forget the locked cadet; the next person in front of the cameras is learned'))
@@ -268,6 +273,11 @@ class EvaluatePage(QWidget):
         expected = EXPECTED_POSITION.get(path.parent.name.lower())
         if expected is not None:
             self.position_box.setCurrentIndex(self.position_box.findData(expected))
+
+    def command_called(self, position) -> None:
+        """The command has been spoken: with live cameras, judge the cadet on it."""
+        if self.source_box.currentIndex() == 1:
+            self.apply_voice_command(position, False)
 
     def apply_voice_command(self, position, halt: bool) -> str:
         """Instructor's spoken command: halt stops the live feed; a drill command switches to

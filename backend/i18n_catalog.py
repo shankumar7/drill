@@ -460,6 +460,10 @@ CATALOG: dict[str, tuple[str, str]] = {
     "Ask for the language every time the app starts": ("हर बार ऐप खुलने पर भाषा पूछें", "Har baar app khulne par bhasha poochho"),
     "Change language now?": ("भाषा अभी बदलें?", "Bhasha abhi badlein?"),
     "Running cameras will stop and the evaluation on screen will be cleared. No keeps it until you restart the app.": ("चल रहे कैमरे बंद होंगे और स्क्रीन की जाँच हट जाएगी। \"नहीं\" चुनने पर ऐप दोबारा खोलने तक भाषा वही रहेगी।", "Chal rahe camera band honge aur screen ki jaanch hat jayegi. \"Nahi\" chunne par app dobara kholne tak bhasha wahi rahegi."),
+    "🔊 Call command": ("🔊 आदेश बोलें", "🔊 Hukum bolo"),
+    "Say the commanded position through the speaker in Hindi; with live cameras, then evaluate it": ("चुना हुआ आदेश स्पीकर पर हिंदी में बोलें; लाइव कैमरों पर उसके बाद जाँच शुरू होती है", "Chuna hua hukum speaker par Hindi mein bolo; live camera par uske baad jaanch shuru hoti hai"),
+    "No Hindi voice": ("हिंदी आवाज़ नहीं है", "Hindi awaaz nahi hai"),
+    "Windows has no Hindi voice yet. Open Settings → Time & language → Speech → Add voices, add Hindi, then press the button again.": ("Windows में अभी हिंदी आवाज़ नहीं है। Settings → Time & language → Speech → Add voices खोलें, Hindi जोड़ें, फिर बटन दोबारा दबाएँ।", "Windows mein abhi Hindi awaaz nahi hai. Settings → Time & language → Speech → Add voices kholo, Hindi jodo, phir button dobara dabao."),
     # ---------------- positions
     "Savdhan (Attention)": ("सावधान", "Savdhan"),
     "Vishram (Stand at ease)": ("विश्राम", "Vishram"),
