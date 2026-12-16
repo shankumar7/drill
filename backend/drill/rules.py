@@ -18,7 +18,7 @@ demonstration footage (see docs/RULES.md for the measured values).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from backend.drill.features import Facing
@@ -31,11 +31,22 @@ class Position(str, Enum):
     VISHRAM = "vishram"
     AARAM_SE = "aaram_se"
     SALUTE = "salute"
+    SALUTE_RIGHT = "dayne_salute"
+    SALUTE_LEFT = "bayne_salute"
     TEJ_CHAAL = "tej_chaal"
     DHIRE_CHAAL = "dhire_chaal"
+    TURN_RIGHT = "dayne_mudh"
+    TURN_LEFT = "bayne_mudh"
+    ABOUT_TURN = "piche_mudh"
+    THAM = "tham"
 
 
 MOVEMENTS = (Position.TEJ_CHAAL, Position.DHIRE_CHAAL)
+SALUTES = (Position.SALUTE, Position.SALUTE_RIGHT, Position.SALUTE_LEFT)
+# degrees turned, positive to the cadet's right
+TURN_ANGLES = {Position.TURN_RIGHT: 90, Position.TURN_LEFT: -90, Position.ABOUT_TURN: 180}
+# happen once and end in a still position, so live mode keeps the first complete judgement
+ONCE = (*TURN_ANGLES, Position.THAM)
 
 
 POSITION_TITLES = {
@@ -43,8 +54,14 @@ POSITION_TITLES = {
     Position.VISHRAM: "Vishram (Stand at ease)",
     Position.AARAM_SE: "Aaram Se (Stand easy)",
     Position.SALUTE: "Samne Salute (Salute to the front)",
+    Position.SALUTE_RIGHT: "Dayne Salute (Salute to the right) – experimental",
+    Position.SALUTE_LEFT: "Bayne Salute (Salute to the left) – experimental",
     Position.TEJ_CHAAL: "Tej Chaal (Quick march) – experimental",
     Position.DHIRE_CHAAL: "Dhire Chaal (Slow march) – experimental",
+    Position.TURN_RIGHT: "Dayne Mudh (Right turn) – experimental",
+    Position.TURN_LEFT: "Bayne Mudh (Left turn) – experimental",
+    Position.ABOUT_TURN: "Piche Mudh (About turn) – experimental",
+    Position.THAM: "Tham (Halt) – experimental",
 }
 
 
@@ -188,6 +205,12 @@ ESSENTIAL: dict[str, tuple[tuple[str, ...], ...]] = {
     "vishram": (("heel_gap_12in",), ("hands_behind_back", "hands_clasped_behind")),
     "aaram_se": (("heel_gap_12in",), ("hands_behind_back", "hands_clasped_behind")),
     "salute": (("salute_hand_at_eyebrow",), ("salute_upper_arm_level",)),
+    "dayne_salute": (("salute_hand_at_eyebrow",), ("salute_upper_arm_level",), ("head_to_right",)),
+    "bayne_salute": (("salute_hand_at_eyebrow",), ("salute_upper_arm_level",), ("head_to_left",)),
+    "dayne_mudh": (("turn_right",), ("heels_together",)),
+    "bayne_mudh": (("turn_left",), ("heels_together",)),
+    "piche_mudh": (("turn_about",), ("heels_together",)),
+    "tham": (("halt_from_march",), ("heels_together",)),
     "tej_chaal": (("cadence",),),
     "dhire_chaal": (("cadence_slow",),),
 }
@@ -222,3 +245,38 @@ RULES: dict[Position, tuple[Rule, ...]] = {
         *_arm_at_side("left"), HEELS_TOGETHER, *KNEES_BRACED, UPRIGHT[0], UPRIGHT[2],
     ),
 }  # fmt: skip
+
+
+_STANDARD = "standard practice (confirm with instructor)"
+
+
+def _head(rule_id: str, title: str, low: float = -INF, high: float = INF) -> Rule:
+    return Rule(rule_id, title, "standard practice", _STANDARD, "head_turn_right_cm",
+                low=low, high=high, tolerance=4, unit="cm", views=FB)  # fmt: skip
+
+
+# A salute to the side is the front salute with the head and eyes turned that way.
+RULES[Position.SALUTE_RIGHT] = (*RULES[Position.SALUTE], _head("head_to_right", "Head and eyes turned to the right", low=5))
+# Looking left, the instructor holds the right arm higher to reach the brow (127-135° on the footage).
+RULES[Position.SALUTE_LEFT] = (
+    *(replace(r, low=105, high=145) if r.id == "salute_upper_arm_level" else r for r in RULES[Position.SALUTE]),
+    _head("head_to_left", "Head and eyes turned to the left", high=-5),
+)
+RULES[Position.SALUTE] = (*RULES[Position.SALUTE], _head("head_to_front", "Head and eyes to the front", low=-5, high=5))
+
+# Turns and the halt: the movement first (measured in turns.py), then the Savdhan it ends in.
+_FINISH = (HEELS_TOGETHER, *KNEES_BRACED, *_arm_at_side("left"), *_arm_at_side("right"), *UPRIGHT[:2], SHOULDERS_LEVEL)
+
+
+def _turn(rule_id: str, title: str, instruction: str, low: float, high: float) -> Rule:
+    return Rule(rule_id, title, instruction, _STANDARD, "turn_deg", low=low, high=high, tolerance=30, unit="°")
+
+
+RULES[Position.TURN_RIGHT] = (_turn("turn_right", "Turned 90° to the right", "dayne mud", 80, 100), *_FINISH)
+RULES[Position.TURN_LEFT] = (_turn("turn_left", "Turned 90° to the left", "bayne mud", -100, -80), *_FINISH)
+RULES[Position.ABOUT_TURN] = (_turn("turn_about", "Turned right round (180°)", "piche mud", 170, 190), *_FINISH)
+RULES[Position.THAM] = (
+    Rule("halt_from_march", "Halted from the march", "tham", _STANDARD, "march_s", low=0.5, tolerance=0.3, unit="s"),
+    Rule("halt_steady", "Stayed still after the halt", "tham", _STANDARD, "still_s", low=1.0, tolerance=0.8, unit="s"),
+    *_FINISH,
+)  # fmt: skip

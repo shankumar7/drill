@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from backend.drill.rules import ONCE
 from backend.i18n import language, set_language, t as tr
 from backend.store.db import Store
 from desktop.icons import nav_icon
@@ -223,7 +224,12 @@ class MainWindow(QMainWindow):
             pass
 
     def _call_command(self, position) -> None:
-        if not self.speaker.say(position, lambda: self.evaluate.command_called(position)):
+        done = lambda: self.evaluate.command_called(position)  # noqa: E731
+        if position in ONCE and self.evaluate.live is not None:
+            # watch for the movement before the word is given, or its start is missed
+            self.evaluate.command_called(position)
+            done = None
+        if not self.speaker.say(position, done):
             QMessageBox.information(
                 self, tr('No Hindi voice'),
                 tr('Windows has no Hindi voice yet. Open Settings → Time & language → Speech → Add voices, add Hindi, then press the button again.'),

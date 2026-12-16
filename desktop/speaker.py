@@ -17,6 +17,12 @@ COMMANDS = {
     Position.VISHRAM: "विश्राम!",
     Position.AARAM_SE: "आराम से!",
     Position.SALUTE: "सामने, सैल्यूट!",
+    Position.SALUTE_RIGHT: "दाहिने, सैल्यूट!",
+    Position.SALUTE_LEFT: "बाएँ, सैल्यूट!",
+    Position.TURN_RIGHT: "दाहिने, मुड़!",
+    Position.TURN_LEFT: "बाएँ, मुड़!",
+    Position.ABOUT_TURN: "पीछे, मुड़!",
+    Position.THAM: "थम!",
     Position.TEJ_CHAAL: "तेज़, चल!",
     Position.DHIRE_CHAAL: "धीरे, चल!",
 }

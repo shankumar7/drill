@@ -26,6 +26,14 @@ STATUS_ORDER = {"fail": 0, "marginal": 1}
 # rule id -> (cue when the value is too high, cue when it is too low).
 # Written as words of command a cadet can act on at once; {side} is filled in.
 CUES: dict[str, tuple[str, str]] = {
+    "head_to_front": ("Head and eyes to the front.", ""),
+    "head_to_right": ("Turn the head and eyes well to the right.", ""),
+    "head_to_left": ("Turn the head and eyes well to the left.", ""),
+    "turn_right": ("Turn fully to the right: a quarter turn, 90 degrees.", "Turn only a quarter turn to the right."),
+    "turn_left": ("Turn only a quarter turn to the left.", "Turn fully to the left: a quarter turn, 90 degrees."),
+    "turn_about": ("Turn right round to face the rear.", "Turn right round to face the rear."),
+    "halt_from_march": ("Give the halt from the march, then stop.", ""),
+    "halt_steady": ("Stand completely still after the halt.", ""),
     "cadence": ("Slow the pace to the standard rate.", "Quicken the pace to the standard rate."),
     "cadence_slow": ("Slow down: march at the slow-march rate.", "Quicken up to the slow-march rate."),
     "pace_length": ("Shorten the pace to 30 inches.", "Lengthen the pace to 30 inches."),
@@ -74,6 +82,14 @@ CUES: dict[str, tuple[str, str]] = {
 # and used wrong words, so these tables are the only source for those languages.
 # To be proofread once by an instructor.
 CUES_HINDI: dict[str, tuple[str, str]] = {
+    "head_to_front": ("सिर और निगाह सामने रखें।", ""),
+    "head_to_right": ("सिर और निगाह पूरी तरह दाईं ओर घुमाएँ।", ""),
+    "head_to_left": ("सिर और निगाह पूरी तरह बाईं ओर घुमाएँ।", ""),
+    "turn_right": ("पूरा दाहिने मुड़ें: 90 डिग्री।", "दाहिने सिर्फ़ 90 डिग्री मुड़ें।"),
+    "turn_left": ("बाएँ सिर्फ़ 90 डिग्री मुड़ें।", "पूरा बाएँ मुड़ें: 90 डिग्री।"),
+    "turn_about": ("पूरा घूमकर पीछे की ओर मुँह करें।", "पूरा घूमकर पीछे की ओर मुँह करें।"),
+    "halt_from_march": ("चाल से थम कर रुकें।", ""),
+    "halt_steady": ("थमने के बाद बिल्कुल स्थिर रहें।", ""),
     "cadence": ("रफ़्तार धीमी करें, तय कदम प्रति मिनट पर चलें।", "रफ़्तार बढ़ाएँ, तय कदम प्रति मिनट पर चलें।"),
     "cadence_slow": ("धीरे चलें: धीरे चाल की रफ़्तार रखें।", "धीरे चाल की रफ़्तार तक बढ़ाएँ।"),
     "pace_length": ("कदम छोटा करें: 30 इंच।", "कदम लंबा करें: 30 इंच।"),
@@ -101,6 +117,14 @@ CUES_HINDI: dict[str, tuple[str, str]] = {
     "salute_forearm_angle": ("कोहनी और मोड़ें: हाथ भौंह के पास लाएँ।", "कोहनी थोड़ी खोलें: कलाई सिर की ओर तिरछी।"),
 }
 CUES_HINGLISH: dict[str, tuple[str, str]] = {
+    "head_to_front": ("Sir aur nigah saamne rakho.", ""),
+    "head_to_right": ("Sir aur nigah poori tarah daayein ghumao.", ""),
+    "head_to_left": ("Sir aur nigah poori tarah baayein ghumao.", ""),
+    "turn_right": ("Poora dahine mudo: 90 degree.", "Dahine sirf 90 degree mudo."),
+    "turn_left": ("Baayein sirf 90 degree mudo.", "Poora baayein mudo: 90 degree."),
+    "turn_about": ("Poora ghoomkar peeche ki taraf muh karo.", "Poora ghoomkar peeche ki taraf muh karo."),
+    "halt_from_march": ("Chaal se tham kar ruko.", ""),
+    "halt_steady": ("Thamne ke baad bilkul sthir raho.", ""),
     "cadence": ("Raftar dheemi karo, tay kadam per minute par chalo.", "Raftar badhao, tay kadam per minute par chalo."),
     "cadence_slow": ("Dheere chalo: dheere chal ki raftar rakho.", "Dheere chal ki raftar tak badhao."),
     "pace_length": ("Kadam chhota karo: 30 inch.", "Kadam lamba karo: 30 inch."),

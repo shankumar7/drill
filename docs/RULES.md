@@ -108,3 +108,18 @@ Checks marked *standard practice* are not spelled out in the précis available t
 | Samne Salute takes 1–2, Dayne Salute | PASS 100: upper arm 93°, forearm 51°, wrist 25 cm from the eye |
 | Bayne Salute takes 1–2 | NEEDS WORK 83 / PASS 95: a salute to the left, a different drill, scored here as a front salute |
 | Tej Chaal, Dhire Chaal | NOT EVALUABLE: hand-held panning phones, short clips; pace rate needs fixed cameras |
+
+## Side salutes, turns and halt (experimental)
+
+Targets come from one instructor demonstration of each on the shared footage and are standard practice, to be confirmed by the instructor.
+
+| Drill | How it is judged |
+|---|---|
+| Dayne / Bayne Salute | The front salute checks, plus the head turned at least 5 cm (nose off the line of the shoulders) to that side. For Bayne the right upper arm may be 105–145° (127–135° on the footage). |
+| Dayne / Bayne / Piche Mudh | Heading at the end minus heading at the start (90° right, 90° left, 180°), then the Savdhan it ends in. |
+| Tham | At least 0.5 s of marching with both feet taking paces, then still for 1 s or more in Savdhan. |
+
+Heading is read from the order of the shoulders and, side on, from the nose, to the nearest 90°; a turn of the wrong size by less than 45° is not told apart from a correct one. Live mode needs a moment of stillness before and after a turn.
+
+Footage notes: the front and back files of the Dayne_Mudh take show marching, so that turn was checked on its side view only. Tham has front views only.
+

@@ -15,6 +15,10 @@ from backend.voice import Segmenter, match_command
         ("Tej chaal", Position.TEJ_CHAAL), ("तेज चाल", Position.TEJ_CHAAL),
         ("Dheere chal", Position.DHIRE_CHAAL), ("धीरे चाल", Position.DHIRE_CHAAL),
         ("ok squad, vishram now", Position.VISHRAM),
+        ("Dayne salute", Position.SALUTE_RIGHT), ("बाएँ सैल्यूट", Position.SALUTE_LEFT),
+        ("Dahine mud!", Position.TURN_RIGHT), ("बाएँ मुड़", Position.TURN_LEFT),
+        ("Peeche mud", Position.ABOUT_TURN), ("पीछे मुड़", Position.ABOUT_TURN),
+        ("Tham!", Position.THAM), ("थम", Position.THAM),
     ],
 )
 def test_commands_are_matched(text, position):
@@ -23,8 +27,8 @@ def test_commands_are_matched(text, position):
 
 
 def test_halt_and_noise():
-    assert match_command("Tham!").halt
-    assert match_command("थम").halt
+    assert match_command("Stop!").halt
+    assert match_command("रुको").halt
     assert match_command("good morning everyone") is None
     assert match_command("") is None
 

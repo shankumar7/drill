@@ -158,6 +158,14 @@ def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM, foot_ratio: float | N
                 behind = [(p.xy(h)[0] - p.xy(w)[0]) * facing_dir * cm for w in ("left_wrist", "right_wrist")]
                 f["wrists_behind_hip_cm"] = float(np.mean(behind))
 
+    # Head turned away from where the body faces, towards the cadet's right (+) or left (-).
+    # From the order of the shoulders, so it is right from in front and from behind.
+    if p.has("left_shoulder", "right_shoulder", "left_hip", "right_hip") and p.conf("nose") > 0.5:
+        across = p.xy("left_shoulder")[0] - p.xy("right_shoulder")[0]
+        shoulders = p.mid("left_shoulder", "right_shoulder")
+        if abs(across) > 0.45 * np.linalg.norm(shoulders - p.mid("left_hip", "right_hip")):
+            f["head_turn_right_cm"] = -(p.xy("nose")[0] - shoulders[0]) * np.sign(across) * cm
+
     if p.has("right_wrist", "right_eye"):
         f["right_wrist_to_eye_cm"] = float(np.linalg.norm(p.xy("right_wrist") - p.xy("right_eye"))) * cm
     for side in ("left", "right"):

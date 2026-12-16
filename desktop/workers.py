@@ -18,6 +18,7 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 
 from backend.drill.evaluator import Observation, evaluate, judge_window, main_result
+from backend.drill.rules import ONCE
 from backend.drill.take import follow_subject, load_take
 from backend.media.sources import LiveCameraSource
 from backend.pose.estimators import PoseCache, create_estimator
@@ -167,6 +168,8 @@ class LiveWorker(QThread):
     failed = Signal(str)
 
     WINDOW_S = 6.0
+    ONCE_WINDOW_S = 20.0  # a turn or halt must stay in view from the stance before it to the one after
+    ONCE_KEEP_S = 2.5  # and may have begun by the time the instructor's word is recognised
     EVAL_EVERY_S = 0.5
 
     def __init__(self, cameras: dict[str, str], position, height_cm: float, settings: Settings, portraits: list | None = None, use_measured_height: bool = False) -> None:
@@ -181,6 +184,7 @@ class LiveWorker(QThread):
         self._ui_busy_since = 0.0  # when the window was last given frames it has not drawn yet
         self.cameras = {view: dev for view, dev in cameras.items() if dev.strip()}
         self.position = position
+        self._keep_s = 0.0
         self.height_cm = height_cm
         self.settings = settings
         self._stop = threading.Event()
@@ -196,6 +200,7 @@ class LiveWorker(QThread):
     def set_position(self, position) -> None:
         """Judge another drill from now on. Cameras and the cadet lock carry on."""
         self.position = position
+        self._keep_s = self.ONCE_KEEP_S if position in ONCE else 0.0
         self._generation += 1
         self._restart_scoring.set()
         self._wake.set()
@@ -203,6 +208,7 @@ class LiveWorker(QThread):
     def relock(self) -> None:
         """Forget the target: the next person in front of the cameras becomes the cadet."""
         self._relock.set()
+        self._keep_s = 0.0
         self._generation += 1
         self._restart_scoring.set()  # what was seen of the previous cadet must not be scored
 
@@ -263,6 +269,7 @@ class LiveWorker(QThread):
             history: deque[Observation] = deque()
             start_height = self.height_cm
             last_eval = 0.0
+            judged_once = None  # the generation whose turn or halt has been judged
             last_box: dict[str, tuple[float, object]] = {}  # view -> (time seen, bbox)
             smoothers = {view: PoseSmoother() for view in sources}  # steady live skeleton
             # run the person detector only every few frames per camera (RTMPose only)
@@ -306,7 +313,9 @@ class LiveWorker(QThread):
 
                 if self._restart_scoring.is_set():
                     self._restart_scoring.clear()
-                    history.clear()
+                    keep_from = time.monotonic() - start - self._keep_s
+                    history = deque(o for o in history if self._keep_s and o.t >= keep_from)
+                    judged_once = None
                     pending, last_eval = None, 0.0  # an answer still being worked out is stale
 
                 done = [view for view, (_, future) in running.items() if future.done()]
@@ -360,7 +369,7 @@ class LiveWorker(QThread):
                             self.height_cm = measured
                     self.status.emit(text)
                 now = time.monotonic() - start
-                while history and history[0].t < now - self.WINDOW_S:
+                while history and history[0].t < now - (self.ONCE_WINDOW_S if self.position in ONCE else self.WINDOW_S):
                     history.popleft()
                 offline = [view for view, src in sources.items() if not src.online]
                 if offline:
@@ -371,11 +380,13 @@ class LiveWorker(QThread):
                         value = pending.result()
                         if judged == self._generation:  # not asked for under an earlier drill or cadet
                             self.result.emit(value)
+                            if value is not None and self.position in ONCE:
+                                judged_once = judged  # keep this judgement until asked again
                     except Exception:  # noqa: BLE001 - e.g. the scoring process died
                         fault("scoring")
                     finally:
                         pending = None
-                if pending is None and now - last_eval >= self.EVAL_EVERY_S and history:
+                if pending is None and judged_once != self._generation and now - last_eval >= self.EVAL_EVERY_S and history:
                     last_eval = now
                     judged = self._generation
                     args = (list(history), self.position, self.height_cm, self.settings.paces_per_min)

@@ -23,9 +23,15 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "vishram": ("vishram", "vishraam", "vishraam se", "vishraam", "विश्राम", "विश्राम से", "stand at ease"),
     "aaram_se": ("aaram se", "aram se", "aaraam se", "aaram say", "आराम से", "आराम", "stand easy"),
     "salute": ("salute", "samne salute", "saamne salaami", "samne salami", "salami", "सामने सलामी", "सलामी", "सैल्यूट", "सामने सैल्यूट"),
+    "dayne_salute": ("dayne salute", "dahine salute", "daayen salute", "daine salute", "salute to the right", "दाएँ सैल्यूट", "दाहिने सैल्यूट", "दाएं सलामी"),
+    "bayne_salute": ("bayne salute", "baaye salute", "baen salute", "bayen salute", "salute to the left", "बाएँ सैल्यूट", "बाएं सलामी"),
+    "dayne_mudh": ("dayne mud", "dahine mud", "daayen mud", "daine mur", "dahine mur", "right turn", "दाएँ मुड़", "दाहिने मुड़", "दाएं मुड"),
+    "bayne_mudh": ("bayne mud", "baaye mud", "baen mur", "bayen mud", "left turn", "बाएँ मुड़", "बाएं मुड"),
+    "piche_mudh": ("piche mud", "peeche mud", "pichhe mur", "peeche mur", "about turn", "पीछे मुड़", "पीछे मुड"),
     "tej_chaal": ("tej chal", "tej chaal", "tez chal", "tez chaal", "quick march", "तेज चाल", "तेज़ चाल", "तेज चल", "तेज़ चल"),
     "dhire_chaal": ("dheere chal", "dhire chal", "dheere chaal", "dhire chaal", "slow march", "धीरे चाल", "धीरे चल", "धीमे चल"),
-    "halt": ("tham", "thum", "thaam", "halt", "stop", "थम", "थाम", "तम", "तुम", "टम", "रुक", "रुको"),
+    "tham": ("tham", "thum", "thaam", "थम", "थाम", "तम", "तुम", "टम"),  # the drill: halting from the march
+    "halt": ("halt", "stop", "रुक", "रुको"),  # stops the cameras
 }
 
 MIN_SCORE = 0.75

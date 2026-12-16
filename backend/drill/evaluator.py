@@ -81,6 +81,7 @@ class PositionResult:
     detected: Position | None  # what the cadet appeared to be doing
     rules: list[RuleResult]
     commanded: Position | None = None
+    complete: bool = True  # False: a turn or halt that has not happened yet
 
     @property
     def title(self) -> str:
@@ -228,6 +229,9 @@ def recognise(values) -> Position | None:
     for side in ("right", "left"):
         above = _median_any(values, f"{side}_wrist_above_shoulder_cm")
         if above is not None and above > 0:
+            turn = _median_any(values, "head_turn_right_cm")
+            if turn is not None and abs(turn) >= 5:
+                return Position.SALUTE_RIGHT if turn > 0 else Position.SALUTE_LEFT
             return Position.SALUTE
     behind = _median_any(values, "wrists_behind_hip_cm")
     gap = _median_any(values, "ankle_gap_cm")
@@ -249,6 +253,8 @@ def evaluate_hold(
     values = values if values is not None else _medians(hold.observations, height_cm)
     results = []
     for rule in RULES[position]:
+        if rule.feature in ("turn_deg", "march_s", "still_s"):
+            continue  # measured over the whole movement, by turns.py
         if not rule.measurable:
             results.append(RuleResult(rule, "not_measurable", None, None, None))
             continue
@@ -275,7 +281,14 @@ def evaluate(
 
     Without ``expected`` the recognised position is scored.
     """
-    from backend.drill.rules import MOVEMENTS
+    from backend.drill.rules import MOVEMENTS, SALUTES, TURN_ANGLES
+
+    if expected in TURN_ANGLES or expected == Position.THAM:
+        from backend.drill.turns import evaluate_halt, evaluate_turn
+
+        if expected == Position.THAM:
+            return evaluate_halt(observations, height_cm)
+        return evaluate_turn(observations, expected, height_cm)
 
     if expected in MOVEMENTS:
         from backend.drill.march import evaluate_march
@@ -285,6 +298,8 @@ def evaluate(
     for hold in find_holds(observations):
         values = _medians(hold.observations, height_cm)
         detected = recognise(values)
+        if detected == Position.SALUTE and expected in SALUTES and "head_turn_right_cm" not in values:
+            detected = None  # no camera saw which way the head was: not a wrong position
         target = expected or detected
         if target is None:
             continue
@@ -312,4 +327,5 @@ def main_result(results: list[PositionResult], expected: Position | None) -> Pos
 def judge_window(observations: list, expected, height_cm: float, paces_per_min: float):
     """The result for a stretch of live footage. A plain function so it can run in another process:
     scoring is pure Python, and in a thread it would stall the camera threads for ~0.1 s each time."""
-    return main_result(evaluate(observations, expected, height_cm, paces_per_min), expected)
+    result = main_result(evaluate(observations, expected, height_cm, paces_per_min), expected)
+    return result if result is None or result.complete else None  # still waiting for the turn or halt

@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from backend.coach import rule_coaching
-from backend.drill.evaluator import Observation, PositionResult
+from backend.drill.evaluator import compatible, Observation, PositionResult
 from backend.drill.rules import POSITION_TITLES, Position
 from backend.drill.take import EXPECTED_POSITION
 from backend.media.sources import VideoFileSource
@@ -369,7 +369,7 @@ class EvaluatePage(QWidget):
         commanded = self._position()
         detected = best.detected
         note = ""
-        if detected and commanded and detected != commanded and not (commanded == Position.AARAM_SE and detected == Position.VISHRAM):
+        if detected and not compatible(commanded, detected):
             note = tr('Warning: commanded {0}, but the cadet looked like {1}. ', tr(POSITION_TITLES[commanded]), tr(POSITION_TITLES[detected]))
         detail = tr('{0}Held {1:.1f}–{2:.1f} s', note, best.hold.start, best.hold.end)
         if n_holds is not None:
