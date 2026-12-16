@@ -16,8 +16,12 @@ With the phone at the side, the hand signal has not been tried and one arm may h
 
 The connection is plain HTTP: the pictures and names are not encrypted, so use a network you trust.
 
-## Building the app
-The source is in `android/` (Kotlin, CameraX). Open that folder in Android Studio, let it sync, plug in the phone with USB debugging on, and press Run.
+## Building and installing the app
+The source is in `android/` (Kotlin, CameraX). With JDK 17, Gradle 8.9 and the Android SDK (platform 35, build-tools 34) in `tools\android-build`, build it with:
+
+    powershell -ExecutionPolicy Bypass -File android\build_apk.ps1
+
+The APK is `android\app\build\outputs\apk\debug\app-debug.apk`. Copy it to the phone (USB cable or a private share), open it there and allow installing from that source. It is a debug build for your own phones, not for a store. Android Studio can also open `android/` directly.
 
 ## What one camera can judge
 Measured on the recorded demonstrations (`front.mp4` or `side.mp4` alone). INCOMPLETE means too few checks could be seen.

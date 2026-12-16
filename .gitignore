@@ -36,3 +36,4 @@ android/.gradle/
 android/**/build/
 android/local.properties
 android/.idea/
+tools/android-build/
