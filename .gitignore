@@ -43,3 +43,4 @@ tools/android-build/
 *.keystore
 keystore.properties
 tools/gh/
+android/.kotlin/
