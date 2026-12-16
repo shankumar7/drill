@@ -3,7 +3,7 @@
 A desktop application that evaluates **foot drill** against the drill précis (*Drill Précis, Terminal Behaviour: NH Course*), for one cadet at a time. One computer with **two cameras (front and side)** follows the cadet, measures their posture in degrees and centimetres, and reports each check with the précis paragraph it comes from.
 
 > **Status**
-> - **Works end to end on recorded footage:** single-cadet evaluation of Savdhan, Vishram, Aaram Se and Salute, with cadet records, history and PDF reports. Every correct demonstration in the shared footage passes.
+> - **Live evaluation on two cameras** (front and side), with cadet records, history and PDF reports. The scoring has been checked on the shared recorded footage; it has not yet been tried with real cameras on a parade ground.
 > - **Switched off for now:** squad mode. The app is set up for one cadet and two cameras (front and side); the squad code and the squad sections below are kept for later.
 > - **Experimental:** quick and slow march (pace rate). The algorithm works on synthetic marching; the shared clips are too short and hand-held to validate it.
 
@@ -46,7 +46,7 @@ The app opens on the **Dashboard**. The sidebar (with the SDD, MCEME logo and th
 
 | Page | What it does |
 |---|---|
-| **Dashboard** | Start page: cadets on the roster, evaluations saved, pass rate, evaluations this week, the latest results, and system status (GPU or CPU, pose model, which cameras are assigned and floor-calibrated). Quick buttons to *Evaluate a cadet*, *Set up cameras*. |
+| **Dashboard** | Start page: cadets on the roster, evaluations saved, pass rate, evaluations this week, the latest results, and system status (GPU or CPU, which cameras are assigned and floor-calibrated). Quick buttons to *Evaluate a cadet*, *Set up cameras*. |
 | **Evaluate** | One cadet, live, on the front and side cameras. Choose the **cadet**, choose the **drill**, press **Start live** (or **🔊 Call command**, which says the drill and then starts). You see both cameras with the skeleton drawn (body parts of failing checks in red/orange), the score and verdict, and every check with measured value, target, camera and précis paragraph. *Save to cadet record*, *Export PDF*. With *Lock by hand signal* on (the default), nobody is scored until the cadet raises one hand above the head, lowers it and raises the other; that person is then locked. *Re-lock cadet* asks for the signal again. |
 | **Cadets** | Roster: name, number, unit, **height** (height sets the measurement scale for single-camera footage). **Register cadet** also takes **two photos: front (face) and side**, from any connected camera (or from a file). They are stored only on this PC in `data\app\cadets\<id>\front.jpg, side.jpg`, and deleting a cadet deletes the photos. Can import names and photos from the old app's `cadets.db` (PINs are not imported). |
 | **History** | Saved results per cadet, every check of a selected result, a **score-over-time chart** (green = pass, red = not passed, dashed line = pass mark 80), and **Export CSV** with every check's result (opens in Excel). |
@@ -60,7 +60,7 @@ The app opens on the **Dashboard**. The sidebar (with the SDD, MCEME logo and th
 The **Cameras** page decides which physical camera plays which role.
 
 - **Find cameras:** *Detect USB cameras* finds every connected USB camera and shows a live preview of each. Network cameras and phones are added by URL (`rtsp://…`, or an IP-webcam app's `http://phone-ip:8080/video`).
-- **Assign or switch roles:** each camera card has a *Role* dropdown (Front / Side / Back / Corner / Not used), and the role is written in large letters on its preview. **Giving a camera a role another camera already has swaps them**: set the side camera to *Front* and the old front camera becomes *Side* automatically. Press *Save camera roles*. A camera can never hold two roles.
+- **Assign or switch roles:** each camera card has a *Role* dropdown (Front / Side / Not used), and the role is written in large letters on its preview. **Giving a camera a role another camera already has swaps them**: set the side camera to *Front* and the old front camera becomes *Side* automatically. Press *Save camera roles*. A camera can never hold two roles.
 - **Rotate / mirror:** for a camera mounted on its side, a phone filming in portrait, or a mirrored webcam. This applies everywhere: live evaluation, squad mode and calibration.
 - **Demo camera:** a video file can be added as a camera. It plays at real speed in a loop, so live mode can be shown without any camera attached.
 

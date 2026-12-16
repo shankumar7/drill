@@ -278,7 +278,7 @@ class CadetsPage(QWidget):
         self.table.setRowCount(len(cadets))
         for row, c in enumerate(cadets):
             photos = photo_count(data_dir(), c.id)
-            cells = [c.name, c.number or "", c.unit or "", f"{c.height_cm:.0f}", f"{photos}/4", str(counts.get(c.id, 0))]
+            cells = [c.name, c.number or "", c.unit or "", f"{c.height_cm:.0f}", f"{photos}/{len(SIDES)}", str(counts.get(c.id, 0))]
             for col, text in enumerate(cells):
                 item = QTableWidgetItem(text)
                 item.setData(256, c.id)
