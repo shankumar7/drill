@@ -37,3 +37,9 @@ android/**/build/
 android/local.properties
 android/.idea/
 tools/android-build/
+
+# Signing keys and GitHub CLI: never in git
+*.jks
+*.keystore
+keystore.properties
+tools/gh/

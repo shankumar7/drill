@@ -40,7 +40,9 @@ def test_nothing_is_answered_without_the_code(served):
     hub.set_catalogue([{"id": "savdhan", "title": "Savdhan"}], [{"id": 1, "name": "Private Name"}])
     assert status_of(server, "/hello", code="") == 401
     assert status_of(server, "/command", data=b'{"name": "start"}', code="nope") == 401
-    assert not commands and call(server, "/hello")["cadets"][0]["name"] == "Private Name"
+    hello = call(server, "/hello")
+    assert not commands and hello["cadets"][0]["name"] == "Private Name"
+    assert hello["protocol"] == server_module.PROTOCOL
     for _ in range(server_module.MAX_WRONG_CODES):
         status_of(server, "/hello", code="000000x")
     assert status_of(server, "/hello") == 403, "guessing stops for good, even with the right code"

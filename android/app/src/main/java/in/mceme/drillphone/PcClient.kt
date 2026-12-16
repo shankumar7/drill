@@ -5,6 +5,9 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
+/** The PC refused the pairing code: it changes each time the phone camera is switched on. */
+class WrongCode : IOException("Wrong code")
+
 /** Talks to backend/phone/server.py on the PC. Blocking: call off the main thread. */
 class PcClient(address: String, private val code: String) {
     private val base = "http://" + if (':' in address) address else "$address:8765"
@@ -29,6 +32,7 @@ class PcClient(address: String, private val code: String) {
             connection.outputStream.use { it.write(body) }
         }
         val ok = connection.responseCode == 200
+        if (connection.responseCode == 401 || connection.responseCode == 403) throw WrongCode()
         val stream = if (ok) connection.inputStream else connection.errorStream
         val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
         if (!ok) {

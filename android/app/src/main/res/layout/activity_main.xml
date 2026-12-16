@@ -61,22 +61,31 @@
 
             <LinearLayout android:id="@+id/connectCard" style="@style/Card">
 
-                <TextView style="@style/Caption" android:text="PC address (shown on the PC)" />
+                <TextView android:id="@+id/addressCaption" style="@style/Caption" android:text="PC address (shown on the PC)" />
                 <EditText android:id="@+id/address" style="@style/Field" android:hint="192.168.1.10" android:inputType="textUri" />
-                <TextView style="@style/Caption" android:text="Code" />
+                <TextView android:id="@+id/codeCaption" style="@style/Caption" android:text="Code" />
                 <EditText android:id="@+id/code" style="@style/Field" android:hint="6 digits" android:inputType="number" android:maxLength="6" />
                 <androidx.appcompat.widget.AppCompatButton android:id="@+id/connect" style="@style/Action" android:text="Connect to the PC" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/setupCard" style="@style/Card" android:visibility="gone">
 
-                <TextView style="@style/Caption" android:text="1. Cadet" />
+                <LinearLayout
+                    android:id="@+id/pickers"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                <TextView android:id="@+id/cadetCaption" style="@style/Caption" android:text="1. Cadet" />
                 <Spinner android:id="@+id/cadet" style="@style/Field" />
-                <TextView style="@style/Caption" android:text="2. Drill" />
+                <TextView android:id="@+id/drillCaption" style="@style/Caption" android:text="2. Drill" />
                 <Spinner android:id="@+id/drill" style="@style/Field" />
-                <TextView style="@style/Caption" android:text="This phone stands" />
+                <TextView android:id="@+id/viewCaption" style="@style/Caption" android:text="This phone stands" />
                 <Spinner android:id="@+id/view" style="@style/Field" />
+                </LinearLayout>
+
                 <androidx.appcompat.widget.AppCompatButton android:id="@+id/start" style="@style/Action" android:text="3. Start live" />
+                <androidx.appcompat.widget.AppCompatButton android:id="@+id/change" style="@style/Action" android:background="@drawable/button_plain" android:text="Change PC or code" android:textColor="@color/ink" />
             </LinearLayout>
 
             <FrameLayout

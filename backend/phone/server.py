@@ -30,6 +30,7 @@ from backend.media.sources import Frame
 
 PORT = 8765
 MAX_BODY = 2_000_000  # bytes; a 960 px JPEG is about 100 kB
+PROTOCOL = 1  # raise when the phone app must change with the PC
 MAX_WRONG_CODES = 20  # then nothing is answered until the server is started again
 
 
@@ -75,7 +76,7 @@ class PhoneHub:
         self.on_command = on_command or (lambda command: None)
         self._lock = threading.Lock()
         self._source: PhoneSource | None = None
-        self._catalogue: dict = {"drills": [], "cadets": []}
+        self._catalogue: dict = {"protocol": PROTOCOL, "drills": [], "cadets": [], "labels": {}}
         self._state: dict = {}
         self._bones: list = []
         self.last_frame = 0.0
@@ -95,9 +96,10 @@ class PhoneHub:
             source.push(image)
         return True
 
-    def set_catalogue(self, drills: list, cadets: list) -> None:
+    def set_catalogue(self, drills: list, cadets: list, labels: dict | None = None) -> None:
+        """``labels``: the phone's own texts in the PC's language."""
         with self._lock:
-            self._catalogue = {"drills": drills, "cadets": cadets}
+            self._catalogue = {"protocol": PROTOCOL, "drills": drills, "cadets": cadets, "labels": labels or {}}
 
     def set_state(self, state: dict) -> None:
         with self._lock:

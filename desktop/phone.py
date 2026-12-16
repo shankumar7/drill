@@ -57,6 +57,27 @@ class PhoneBridge(QObject):
         self.timer.stop()
         self.server.stop()
 
+    @staticmethod
+    def labels() -> dict:
+        """The phone app's own texts, so it speaks the PC's language."""
+        return {
+            'address': tr('PC address (shown on the PC)'),
+            'code': tr('Code'),
+            'connect': tr('Connect to the PC'),
+            'change_pc': tr('Change PC or code'),
+            'cadet': tr('1. Cadet'),
+            'drill': tr('2. Drill'),
+            'stand': tr('This phone stands'),
+            'front': tr('In front of the cadet'),
+            'side': tr("At the cadet's side"),
+            'start': tr('3. Start live'),
+            'stop': tr('Stop live'),
+            'save': tr('Save to cadet record'),
+            'connected': tr('Connected. Stand the phone so the whole body is in the picture.'),
+            'not_reached': tr('PC not reached'),
+            'wrong_code': tr('The code was not accepted. Type the code now shown on the PC.'),
+        }
+
     def publish(self) -> None:
         page = self.page
         live = page.live is not None and page.phone_view is not None
@@ -65,7 +86,7 @@ class PhoneBridge(QObject):
             live = False
         drills = [{"id": p.value, "title": tr(POSITION_TITLES[p])} for p in Position]
         cadets = [{"id": page.cadet_box.itemData(i), "name": page.cadet_box.itemText(i)} for i in range(page.cadet_box.count())]
-        self.hub.set_catalogue(drills, cadets)
+        self.hub.set_catalogue(drills, cadets, self.labels())
         state = {"live": live, "drill": page._position().value, "status": page.progress_label.text(), "message": self.message,
                  "verdict": "", "verdict_key": "", "score": None, "detail": page.badge.detail.text(), "corrections": ""}
         result = page.result

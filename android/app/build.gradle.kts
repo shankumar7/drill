@@ -1,7 +1,12 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+// the release key and its password stay on the build PC, outside git (data/ is ignored)
+val signing = rootProject.file("../data/signing/keystore.properties")
 
 android {
     namespace = "in.mceme.drillphone"
@@ -10,8 +15,25 @@ android {
         applicationId = "in.mceme.drillphone"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.0.0"
+    }
+    signingConfigs {
+        if (signing.exists()) {
+            create("release") {
+                val keys = Properties().apply { signing.inputStream().use { load(it) } }
+                storeFile = signing.resolveSibling(keys.getProperty("storeFile"))
+                storePassword = keys.getProperty("password")
+                keyAlias = keys.getProperty("alias")
+                keyPassword = keys.getProperty("password")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

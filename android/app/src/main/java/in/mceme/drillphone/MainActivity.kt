@@ -30,6 +30,10 @@ import java.util.concurrent.Executors
 
 /** Camera and screen only: the PC runs the model and scores the drill. */
 class MainActivity : AppCompatActivity() {
+    private companion object {
+        const val PROTOCOL = 1 // must equal backend/phone/server.py
+    }
+
     private val camera = Executors.newSingleThreadExecutor() // frames: one in flight, older ones dropped
     private val network = Executors.newSingleThreadExecutor() // buttons
 
@@ -37,6 +41,25 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var streaming = false
     @Volatile private var seenLive = false
     @Volatile private var startedAt = 0L
+
+    // the PC sends these in its own language; the English here is for before the first connection
+    private val english = mapOf(
+        "address" to "PC address (shown on the PC)",
+        "code" to "Code",
+        "connect" to "Connect to the PC",
+        "change_pc" to "Change PC or code",
+        "cadet" to "1. Cadet",
+        "drill" to "2. Drill",
+        "stand" to "This phone stands",
+        "front" to "In front of the cadet",
+        "side" to "At the cadet's side",
+        "start" to "3. Start live",
+        "stop" to "Stop live",
+        "save" to "Save to cadet record",
+        "connected" to "Connected. Stand the phone so the whole body is in the picture.",
+        "not_reached" to "PC not reached",
+        "wrong_code" to "The code was not accepted. Type the code now shown on the PC.",
+    )
 
     private var drills = listOf<Pair<String, String>>()
     private var cadets = listOf<Pair<Int?, String>>()
@@ -50,11 +73,13 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         val saved = getPreferences(MODE_PRIVATE)
         find<EditText>(R.id.address).setText(saved.getString("address", ""))
-        spinner(R.id.view, listOf("In front of the cadet", "At the cadet's side"))
+        applyLabels()
         find<PreviewView>(R.id.preview).scaleType = PreviewView.ScaleType.FIT_CENTER
         find<Button>(R.id.connect).setOnClickListener { connect() }
         find<Button>(R.id.start).setOnClickListener { if (streaming) stopLive() else startLive() }
         find<Button>(R.id.save).setOnClickListener { save() }
+        find<Button>(R.id.change).setOnClickListener { disconnect("") }
+        enable(R.id.save, false)
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             openCamera()
         } else {
@@ -75,6 +100,49 @@ class MainActivity : AppCompatActivity() {
 
     private fun <T : View> find(id: Int): T = findViewById(id)
 
+    private fun label(key: String): String = getPreferences(MODE_PRIVATE).getString("label_$key", null) ?: english.getValue(key)
+
+    private fun applyLabels() {
+        find<TextView>(R.id.addressCaption).text = label("address")
+        find<TextView>(R.id.codeCaption).text = label("code")
+        find<Button>(R.id.connect).text = label("connect")
+        find<Button>(R.id.change).text = label("change_pc")
+        find<TextView>(R.id.cadetCaption).text = label("cadet")
+        find<TextView>(R.id.drillCaption).text = label("drill")
+        find<TextView>(R.id.viewCaption).text = label("stand")
+        find<Button>(R.id.save).text = label("save")
+        val side = find<Spinner>(R.id.view).selectedItemPosition
+        spinner(R.id.view, listOf(label("front"), label("side")))
+        if (side > 0) find<Spinner>(R.id.view).setSelection(side)
+        showButton(streaming)
+    }
+
+    private fun enable(id: Int, on: Boolean) {
+        find<View>(id).isEnabled = on
+        find<View>(id).alpha = if (on) 1f else 0.45f
+    }
+
+    /** Back to the address and code, e.g. when the PC shows a new code. */
+    private fun disconnect(why: String) {
+        if (streaming) stopLive()
+        client = null
+        find<View>(R.id.setupCard).visibility = View.GONE
+        find<View>(R.id.connectCard).visibility = View.VISIBLE
+        find<EditText>(R.id.code).setText("")
+        say(why)
+    }
+
+    /** Say what went wrong; a refused code goes back to the connect screen. */
+    private fun failed(error: Exception) = runOnUiThread {
+        if (error is WrongCode) {
+            streaming = false // the PC would refuse the stop command too
+            showButton(false)
+            disconnect(label("wrong_code"))
+        } else {
+            say("${label("not_reached")}: ${error.message}")
+        }
+    }
+
     private fun say(text: String) = runOnUiThread { find<TextView>(R.id.status).text = text }
 
     private fun spinner(id: Int, items: List<String>) {
@@ -90,7 +158,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 action(pc)
             } catch (error: Exception) {
-                say("PC not reached: ${error.message}")
+                failed(error)
             }
         }
     }
@@ -106,9 +174,19 @@ class MainActivity : AppCompatActivity() {
         say("Connecting…")
         send { pc ->
             val hello = pc.hello()
+            val protocol = hello.optInt("protocol")
+            if (protocol != PROTOCOL) {
+                say(if (protocol < PROTOCOL) "Update the app on the PC, then connect again." else "Update this phone app, then connect again.")
+                return@send
+            }
+            val labels = hello.optJSONObject("labels")
             val drillList = hello.getJSONArray("drills")
             val cadetList = hello.getJSONArray("cadets")
             runOnUiThread {
+                val saved = getPreferences(MODE_PRIVATE).edit()
+                labels?.keys()?.forEach { saved.putString("label_$it", labels.getString(it)) }
+                saved.apply()
+                applyLabels()
                 drills = (0 until drillList.length()).map { drillList.getJSONObject(it) }
                     .map { it.getString("id") to it.getString("title") }
                 cadets = (0 until cadetList.length()).map { cadetList.getJSONObject(it) }
@@ -118,7 +196,7 @@ class MainActivity : AppCompatActivity() {
                 getPreferences(MODE_PRIVATE).edit().putString("address", address).apply()
                 find<View>(R.id.connectCard).visibility = View.GONE
                 find<View>(R.id.setupCard).visibility = View.VISIBLE
-                say("Connected. Stand the phone so the whole body is in the picture.")
+                say(label("connected"))
             }
         }
     }
@@ -154,7 +232,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun showButton(live: Boolean) {
         val button = find<Button>(R.id.start)
-        button.text = if (live) "Stop live" else "3. Start live"
+        button.text = label(if (live) "stop" else "start")
+        // while live only the picture, the score and Stop are needed
+        for (id in intArrayOf(R.id.pickers, R.id.change)) find<View>(id).visibility = if (live) View.GONE else View.VISIBLE
         button.setBackgroundResource(if (live) R.drawable.button_stop else R.drawable.button_primary)
     }
 
@@ -189,7 +269,7 @@ class MainActivity : AppCompatActivity() {
             val state = pc.frame(jpeg.toByteArray())
             runOnUiThread { show(state, upright.width.toFloat() / upright.height) }
         } catch (error: Exception) {
-            say("PC not reached: ${error.message}")
+            failed(error)
             Thread.sleep(500)
         }
     }
@@ -226,6 +306,7 @@ class MainActivity : AppCompatActivity() {
             text = if (state.isNull("score")) "–" else state.optInt("score").toString()
             setTextColor(colour)
         }
+        enable(R.id.save, state.optString("verdict").isNotEmpty())
         find<TextView>(R.id.verdict).apply {
             text = state.optString("verdict")
             setTextColor(colour)
