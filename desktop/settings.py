@@ -103,7 +103,12 @@ class Settings:
                 clean[key] = value
         settings = cls(**clean)
         # cameras saved under a role that is no longer used (back, corner) are not opened
-        settings.cameras = {role: dev for role, dev in settings.cameras.items() if role in ROLES}
+        settings.cameras = {role: dev for role, dev in settings.cameras.items() if role in ROLES and isinstance(dev, str)}
+        settings.camera_rotation = {k: v for k, v in settings.camera_rotation.items()
+                                    if type(v) is int and v in (0, 90, 180, 270)}
+        settings.camera_mirror = {k: v for k, v in settings.camera_mirror.items() if isinstance(v, bool)}
+        if settings.record_resolution not in ("640x480", "1280x720", "1920x1080"):
+            settings.record_resolution = defaults.record_resolution
         settings.apply()
         return settings
 

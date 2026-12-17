@@ -87,7 +87,10 @@ def open_store(path: str | Path, keep_backups: int = 7) -> tuple["Store", str | 
                 ok = check.execute("PRAGMA quick_check").fetchone()[0] == "ok"
             finally:
                 check.close()
-        except sqlite3.DatabaseError:
+        except sqlite3.DatabaseError as exc:
+            # Busy, permission and disk errors are not evidence of corruption.
+            if getattr(exc, "sqlite_errorcode", 0) & 255 not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+                raise
             ok = False
         if not ok:
             aside = path.with_name(f"{path.stem}.damaged-{datetime.now():%Y%m%d-%H%M%S}{path.suffix}")

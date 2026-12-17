@@ -101,3 +101,19 @@ def test_healthy_database_gets_a_daily_backup_and_keeps_its_data(tmp_path):
     assert [c.name for c in copy.cadets()] == ["A Cadet"]
     copy.close()
     store.close()
+
+
+def test_transient_database_error_is_not_corruption(tmp_path, monkeypatch):
+    import sqlite3
+    import pytest
+    from backend.store.db import open_store
+    path = tmp_path / "locked.db"
+    sqlite3.connect(path).close()
+
+    def busy(*args):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(sqlite3, "connect", busy)
+    with pytest.raises(sqlite3.OperationalError):
+        open_store(path)
+    assert path.exists() and not list(tmp_path.glob("*.damaged-*"))

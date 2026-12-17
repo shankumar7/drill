@@ -101,3 +101,9 @@ def test_the_phone_works_the_evaluate_page(tmp_path, monkeypatch):
     assert page.live is None and not page.phone.hub.state()["live"]
     page.shutdown()
     page.store.close()
+
+
+def test_empty_frame_then_reconnect(served):
+    hub, server, _ = served
+    assert status_of(server, "/frame", data=b"") == 400
+    assert call(server, "/hello")["protocol"] == server_module.PROTOCOL

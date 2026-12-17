@@ -87,7 +87,12 @@ class PhoneHub:
             return self._source
 
     def push_jpeg(self, data: bytes) -> bool:
-        image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        if not data:
+            return False
+        try:
+            image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        except cv2.error:
+            return False
         if image is None:
             return False
         self.last_frame = time.monotonic()
