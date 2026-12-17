@@ -21,6 +21,7 @@ properly, and recording refuses to start when the disk is nearly full.
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 import re
 import shutil
 import threading
@@ -122,17 +123,21 @@ class _CameraThread:
         log.write("frame,capture_time_s\n")
         with self.lock:
             self.t0, self.fps = t0, fps
-            self.stats.captured = self.stats.written = 0
+            self.stats.captured = self.stats.written = self.stats.dropped = 0
+            self.damage = False
             self.log = log
             self.writer = writer
 
-    def end(self) -> Path | None:
+    def end(self, stop_time=None) -> Path | None:
         with self.lock:
             writer, log, self.writer, self.log = self.writer, self.log, None, None
             if writer is not None and self.stats.written and self.latest is not None:
                 # a camera that stalled near the end is padded with its last frame,
                 # so every file of the take has the same length
-                target = int((time.monotonic() - self.t0) * self.fps)
+                target = int(((stop_time or time.monotonic()) - self.t0) * self.fps)
+                if target - self.stats.written > self.fps:
+                    self.damage = True
+                    target = self.stats.written
                 while self.stats.written < target:
                     writer.write(self.latest)
                     self.stats.written += 1
@@ -142,12 +147,19 @@ class _CameraThread:
         self.stats.dropped = getattr(writer, "dropped", 0)
         log.close()
         if self.stats.written == 0:
-            self.part_path.unlink(missing_ok=True)
-            return None
+            raise OSError(f"{self.role}: no frames")
+        if self.damage or self.stats.dropped or getattr(writer, "failed", False):
+            raise OSError(f"{self.role}: incomplete recording")
         self.part_path.replace(self.final_path)
         return self.final_path
 
     def _loop(self) -> None:
+        try:
+            self._capture()
+        finally:
+            self.cap.release()
+
+    def _capture(self) -> None:
         while not self.stop_event.is_set():
             ok, frame = self.cap.read()
             now = time.monotonic()
@@ -157,6 +169,7 @@ class _CameraThread:
             if self.is_file:
                 time.sleep(1.0 / self.file_fps)
             if not ok or frame is None:
+                self.damage = True
                 self.stats.error = "no picture"
                 time.sleep(0.02)
                 continue
@@ -168,7 +181,14 @@ class _CameraThread:
                 self.latest = frame
                 if self.writer is not None:
                     t = now - self.t0
-                    self.log.write(f"{self.stats.captured},{t:.4f}\n")
+                    try:
+                        self.log.write(f"{self.stats.captured},{t:.4f}\n")
+                    except OSError:
+                        self.damage = True
+                        continue
+                    if t * self.fps - self.stats.written > self.fps:
+                        self.damage = True
+                        continue
                     self.stats.captured += 1
                     # constant frame rate on the shared clock: repeat or drop frames
                     target = int(t * self.fps) + 1
@@ -184,7 +204,6 @@ class _CameraThread:
         self.end()
         self.stop_event.set()
         self.thread.join(timeout=2.0)
-        self.cap.release()
 
 
 @dataclass
@@ -270,18 +289,31 @@ class MultiCamRecorder:
             raise
         self.folder, self.started_at, self._info, self._fps = folder, t0, info, fps
         self._started_iso = datetime.now().isoformat(timespec="seconds")
-        self._write_meta(finished=False)
+        try:
+            self._write_meta(finished=False)
+        except Exception:
+            self.folder = self.started_at = None
+            self._finish()
+            raise
         return folder
 
     def stop(self) -> Path | None:
         if not self.recording:
             return None
         duration = self.elapsed()
-        for cam in self.threads.values():
-            cam.end()
-        self._write_meta(finished=True, duration=duration)
-        folder, self.folder, self.started_at = self.folder, None, None
-        return folder
+        try:
+            self._finish()
+            self._write_meta(finished=True, duration=duration)
+            return self.folder
+        finally:
+            self.folder = self.started_at = None
+
+    def _finish(self):
+        stop = time.monotonic()
+        with ThreadPoolExecutor(max_workers=len(self.threads)) as pool:
+            jobs = [pool.submit(cam.end, stop) for cam in self.threads.values()]
+            for job in jobs:
+                job.result()
 
     def _write_meta(self, finished: bool, duration: float = 0.0) -> None:
         info = self._info
@@ -305,10 +337,17 @@ class MultiCamRecorder:
             },
             **info.extra,
         }  # fmt: skip
-        (self.folder / "take.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        tmp = self.folder / "take.tmp"
+        tmp.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        tmp.replace(self.folder / "take.json")
 
     def close(self) -> None:
-        self.stop()
+        try:
+            self.stop()
+        finally:
+            self._close_all()
+
+    def _close_all(self):
         closers = [threading.Thread(target=cam.close, daemon=True) for cam in self.threads.values()]
         for c in closers:  # release all cameras at once
             c.start()

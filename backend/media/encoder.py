@@ -54,6 +54,7 @@ class VideoEncoder:
     def __init__(self, path: str | Path, fps: float, size: tuple[int, int], queue_frames: int = 90) -> None:
         self.path = Path(path)
         self.dropped = 0
+        self.failed = False
         self.proc = None
         exe = ffmpeg_exe()
         if exe is None:
@@ -87,6 +88,7 @@ class VideoEncoder:
                     break
                 stdin.write(np.ascontiguousarray(frame).tobytes())
         except (BrokenPipeError, OSError):
+            self.failed = True
             LOGGER.warning("Encoder pipe closed early for %s", self.path)
         finally:
             try:
@@ -97,12 +99,21 @@ class VideoEncoder:
     def release(self) -> None:
         if self.proc is None:
             return
-        self.queue.put(None)
-        self.thread.join(timeout=60)
+        try:
+            self.queue.put(None, timeout=2)
+        except queue.Full:
+            self.failed = True
+            self.proc.kill()
+        self.thread.join(timeout=5)
+        if self.thread.is_alive():
+            self.failed = True
+            self.proc.kill()
         try:
             self.proc.wait(timeout=30)
         except subprocess.TimeoutExpired:
             self.proc.kill()
+            self.proc.wait()
+        self.failed |= self.proc.returncode != 0
         err = self.proc.stderr.read().decode("utf-8", "replace").strip() if self.proc.stderr else ""
         if self.proc.returncode not in (0, None) and err:
             LOGGER.warning("ffmpeg: %s", err[-300:])

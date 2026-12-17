@@ -249,7 +249,13 @@ class RecordPage(QWidget):
         rec = self.recorder
         duration = rec.elapsed()
         stats = rec.stats()
-        folder = rec.stop()
+        try:
+            folder = rec.stop()
+        except OSError:
+            self.record_btn.setText(tr('●  Start recording'))
+            self.connect_btn.setEnabled(True)
+            self.status.setText(tr("Take incomplete. Check cables and free disk space, then record again."))
+            return
         self.record_btn.setText(tr('●  Start recording'))
         self.connect_btn.setEnabled(True)
         if folder is None:
@@ -288,5 +294,5 @@ class RecordPage(QWidget):
         if self.opener is not None:  # cameras still connecting: wait, then release them
             self.opener.done.disconnect()
             self.opener.done.connect(lambda rec: rec.close())
-            self.opener.wait(15000)
+            retire(self.opener)
         self.close_cameras()
