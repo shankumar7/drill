@@ -63,3 +63,25 @@ def test_encoder_releases_after_pipe_failure():
     enc.failed = False
     enc.release()
     assert enc.failed and enc.queue.put.call_args.kwargs["timeout"] > 0
+
+
+def test_pose_schema_change_does_not_score_a_transition():
+    from backend.drill.evaluator import _motion
+    pose = Pose(np.pad(front().keypoints, ((0, 9), (0, 0))), "halpe26")
+    assert np.isinf(_motion(front(), pose))
+
+
+def test_out_of_order_results_and_departed_cadet():
+    from backend.drill.evaluator import Observation
+    from desktop.workers import recent_history
+    rows = [Observation(t, v, front()) for t, v in [(9.8, "front"), (2, "front"), (8, "side")]]
+    assert list(recent_history(rows, 10, 6, set())) == [rows[0]]
+    assert not recent_history(rows, 10, 6, {"front"})
+
+
+def test_vectorised_motion_matches_percentile():
+    from backend.drill.evaluator import _motion
+    a, b = front(), front(arm_out_cm=50)
+    ok = a.keypoints[:, 2] > .4
+    delta = a.keypoints[ok, :2] - b.keypoints[ok, :2]
+    assert _motion(a, b) == pytest.approx(np.percentile(np.linalg.norm(delta, axis=1), 85) / a.height_px)

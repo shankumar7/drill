@@ -144,16 +144,35 @@ def _motion(a: Pose, b: Pose) -> float:
     The 85th percentile, not the median: raising one arm into a salute moves
     only two or three joints, and must still count as movement.
     """
-    ok = (a.keypoints[:, 2] > 0.4) & (b.keypoints[:, 2] > 0.4)
-    if ok.sum() < 5 or a.height_px <= 0:
+    if a.schema != b.schema:
         return float("inf")
-    return float(np.percentile(np.linalg.norm(a.keypoints[ok, :2] - b.keypoints[ok, :2], axis=1), 85) / a.height_px)
+    ok = (a.keypoints[:, 2] > 0.4) & (b.keypoints[:, 2] > 0.4)
+    height = a.height_px
+    if ok.sum() < 5 or height <= 0:
+        return float("inf")
+    # Linear percentile on at most 26 distances, without NumPy's general quantile dispatcher.
+    delta = a.keypoints[ok, :2] - b.keypoints[ok, :2]
+    distances = np.sort(np.hypot(delta[:, 0], delta[:, 1]))
+    rank = .85 * (len(distances) - 1)
+    i = int(rank)
+    return float((distances[i] + (rank-i) * (distances[i+1]-distances[i])) / height)
 
 
 def _smoothed(obs: list[Observation], radius: int = 2) -> list[Pose]:
     """Each pose averaged with its neighbours (pose-model jitter is not movement)."""
     out = []
     kps = [o.pose.keypoints for o in obs]
+    if kps and all(k.shape == kps[0].shape for k in kps):
+        # Truncated edge windows. Confidence is the minimum over the same samples.
+        a = np.stack(kps)
+        indices = np.arange(len(obs))
+        lo = np.maximum(indices-radius, 0)
+        hi = np.minimum(indices+radius+1, len(obs))
+        sums = np.pad(a[:, :, :2].cumsum(0), ((1, 0), (0, 0), (0, 0)))
+        a[:, :, :2] = (sums[hi]-sums[lo]) / (hi-lo)[:, None, None]
+        padded = np.pad(a[:, :, 2], ((radius, radius), (0, 0)), mode="edge")
+        a[:, :, 2] = np.lib.stride_tricks.sliding_window_view(padded, 2*radius+1, axis=0).min(-1)
+        return [Pose(k, o.pose.schema, o.pose.bbox, o.pose.score) for k, o in zip(a, obs)]
     for i, o in enumerate(obs):
         lo, hi = max(0, i - radius), min(len(obs), i + radius + 1)
         window = np.stack([k for k in kps[lo:hi] if k.shape == kps[i].shape])

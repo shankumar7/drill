@@ -92,7 +92,8 @@ def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM, foot_ratio: float | N
     """All features measurable from this pose. Missing joints -> feature absent."""
     f: dict[str, float] = {}
     view = facing(p)
-    cm = height_cm / p.height_px if p.height_px > 0 else float("nan")
+    height = p.height_px
+    cm = height_cm / height if height > 0 else float("nan")
 
     for side in ("left", "right"):
         s, e, w = f"{side}_shoulder", f"{side}_elbow", f"{side}_wrist"
