@@ -83,7 +83,7 @@ def messages(record, row, commanded, result):
     i = int(row[:D].argmax())
     drill = DRILLS[i]
     position = EXPECTED_POSITION.get(drill.lower())
-    if row[i] < threshold:
+    if not np.isfinite(row).all() or row[i] < threshold:
         return hints
     if commanded != position:
         hints.append(("different", drill, version, float(row[i])))

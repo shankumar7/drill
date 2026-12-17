@@ -81,11 +81,13 @@ def inventory(parent, root):
         rows = list(scan(root))
         queue = MODELS / "review.json"
         flags = json.loads(queue.read_text()) if queue.exists() else {}
+        holdout = MODELS / "holdout.json"
+        reserved = set(json.loads(holdout.read_text())["people"]) if holdout.exists() else set()
         rows.sort(key=lambda r: str(r[0].resolve()) not in flags)
         summary.setPlainText(report(rows))
         choose.clear()
         for path, meta, state in rows:
-            if state != "broken" and meta.get("finished"):
+            if state != "broken" and meta.get("finished") and meta.get("performer") not in reserved:
                 flag = "⚑ " if str(path.resolve()) in flags else ""
                 choose.addItem(f"{flag}{path.parent.name} / {path.name} · {tr(state)}", (path, meta))
         load()
@@ -94,6 +96,8 @@ def inventory(parent, root):
         path, meta = choose.currentData()
         try:
             new = dict(meta, **labels.read(), notes=notes.text(), review=False)
+            if new["performer"]:
+                new.update(cadet="", cadet_id=None, instructor="")
             tmp = path / "review.tmp"
             tmp.write_text(json.dumps(new, indent=2), encoding="utf-8")
             tmp.replace(path / "take.json")

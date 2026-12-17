@@ -69,9 +69,16 @@ def prepare(rows):
     groups = []
     for path, meta, key in rows:
         take = load_take(path, estimator, cache)
+        # Never combine uncertain audio alignment into a rule judgement.
+        if len(take.videos) > 1 and not all(take.aligned.values()):
+            aligned = {view for view, ok in take.aligned.items() if ok}
+            if not aligned:
+                aligned = {next(iter(take.videos))}
+        else:
+            aligned = set(take.videos)
         for phase in meta.get("phases") or [{}]:
             obs = [o for o in take.observations if phase.get("start", -np.inf) <= o.t <= phase.get("end", np.inf)]
-            result = main_result(evaluate(obs, take.expected), take.expected) if take.expected else None
+            result = main_result(evaluate([o for o in obs if o.view in aligned], take.expected), take.expected) if take.expected else None
             views = list(samples(obs))
             if not views:
                 raise ValueError(f"No usable Halpe-26 sequence in {path}")

@@ -46,6 +46,7 @@ def test_gate_and_suppression():
     assert not beats(record, dict(old, holdout="different"))
     row = np.zeros(D+F+4)
     assert not messages(record, row, Position.SAVDHAN, None)
+    assert not messages(record, row * np.nan, Position.SAVDHAN, None)
     row[DRILLS.index("Visharjan")] = .95
     row[D] = .92
     assert messages(record, row, Position.SAVDHAN, None)[1] == ("estimate", "correct", "v", .92)
@@ -88,3 +89,15 @@ def test_temporal_heads_train_with_partial_labels():
     out = predict(model, x)
     assert out.shape == y.shape and np.isfinite(out).all()
     assert np.allclose(out[:, :D].sum(1), 1)
+
+
+def test_review_keeps_reserved_performers_out(tmp_path, monkeypatch):
+    from scripts import evaluate_models as ev
+    from backend.ml import registry
+    monkeypatch.setattr(ev, "MODELS", tmp_path)
+    (tmp_path / "holdout.json").write_text(json.dumps({"people": ["P001"]}))
+    monkeypatch.setattr(registry, "active", lambda: "v")
+    monkeypatch.setattr(registry, "load", lambda _: ({"supported": []}, None))
+    monkeypatch.setattr(ev, "scan", lambda root: [(tmp_path, dict(finished=True, performer="P001"), "correct")])
+    ev.review(tmp_path)
+    assert not (tmp_path / "review.json").exists()

@@ -41,11 +41,39 @@ def evaluate(version, root):
                 boost=measure(groups, tree_predict(trees, stats)))
 
 
+def review(root):
+    """Prioritise new recordings without changing their labels or touching test performers."""
+    from backend.ml.registry import active, load
+    from backend.ml.pipeline import read, save
+    version = active()
+    if not version:
+        raise ValueError("No active model. Review unlabelled recordings manually.")
+    record, model = load(version)
+    reserved = read(MODELS / "holdout.json")["people"]
+    rows = [(p, m, fingerprint(p, m)) for p, m, state in scan(root)
+            if state != "broken" and m.get("finished") and m.get("performer")
+            and m["performer"] not in reserved]
+    if not rows:
+        print("No eligible recordings")
+        return
+    groups = prepare(rows)
+    x, _, _ = flatten(groups)
+    y = predict(model, x)
+    y[:, [j for j in range(D, D+F+4) if j not in record["supported"]]] = np.nan
+    flagged = set(measure(groups, y)["review"])
+    save(MODELS / "review.json", {str(p.resolve()): key for p, _, key in rows if key in flagged})
+    print(version, len(flagged), "takes flagged for instructor review")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("version", nargs="?")
     parser.add_argument("--root", type=Path)
+    parser.add_argument("--review", action="store_true")
     args = parser.parse_args()
+    if args.review:
+        review(args.root or ROOT / "footage/Recordings")
+        sys.exit(0)
     version = args.version or max(p.parent.name for p in MODELS.glob("*/manifest.json"))
     if manifest(version)["smoke"]:
         print("SMOKE ONLY. 30 takes are far too few. No independent accuracy estimate.")
