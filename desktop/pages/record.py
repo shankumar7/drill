@@ -21,19 +21,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from backend.media.cameras import ROLES
 from backend.media.recorder import MultiCamRecorder, TakeInfo, safe_name
 from backend.store.db import Store
 from desktop.threads import retire
 from desktop.settings import PROJECT_DIR, Settings
 from desktop.widgets import CameraGrid, CameraTile
 
-# Drill names as used in the shared footage, so new takes sit next to the existing ones.
-DRILLS = (
-    "Savdhan", "Vishram", "Aaram_Se", "Samne_Salute", "Dayne_Salute", "Bayne_Salute", "Dayne_Mudh", "Bayne_Mudh",
-    "Piche_Mudh", "Tezz_Chal", "Dheere_Chal", "Tham", "Samne_Ek_Kadam_Chal", "Khuli_Line_Chal", "Nikhat_Line_Chal",
-    "Salute_And_Chal", "Tezz_Chal_And_Salute", "Chalte_Chalte_Dayne_Salute", "Chalte_Chalte_Bayne_Salute", "Visharjan",
-)  # fmt: skip
+from backend.ml.dataset import DRILLS, VIEWS
+from desktop.labels import Labels, inventory
 RESOLUTIONS = ("1280x720", "1920x1080", "640x480")
 DEFAULT_ROOT = PROJECT_DIR / "data" / "footage" / "Recordings"
 
@@ -50,10 +45,23 @@ class _Opener(QThread):
     def run(self) -> None:
         s = self.settings
         rec = MultiCamRecorder(
-            {r: s.cameras.get(r, "") for r in ROLES}, rotation=s.camera_rotation, mirror=s.camera_mirror,
+            {r: s.cameras.get(r, "") for r in VIEWS}, rotation=s.camera_rotation, mirror=s.camera_mirror,
             width=self.width, height=self.height,
         )  # fmt: skip
         self.done.emit(rec)
+
+
+class _Closer(QThread):
+    def __init__(self, recorder):
+        super().__init__()
+        self.recorder = recorder
+
+    def run(self):
+        try:
+            self.recorder.close()
+        except OSError:
+            import logging
+            logging.exception("Recording incomplete during shutdown")
 
 
 class RecordPage(QWidget):
@@ -80,7 +88,7 @@ class RecordPage(QWidget):
 
         form = QFormLayout()
         self.drill = QComboBox()
-        self.drill.setEditable(True)
+        self.drill.setEditable(False)
         self.drill.addItems(DRILLS)
         self.cadet = QComboBox()
         self.notes = QLineEdit()
@@ -107,6 +115,17 @@ class RecordPage(QWidget):
         qrow.addStretch(1)
         form.addRow(tr('Drill'), self.drill)
         form.addRow(tr('Cadet'), self.cadet)
+        self.labels = Labels()
+        form.addRow(tr("Training label"), self.labels)
+        self.extra_views = [QLineEdit(), QLineEdit()]
+        for widget, role in zip(self.extra_views, ("back", "corner")):
+            widget.setPlaceholderText(tr(role))
+        for widget in self.extra_views:
+            qrow.addWidget(widget)
+        dataset = QPushButton(tr("Dataset"))
+        dataset.setShortcut("Ctrl+D")
+        dataset.clicked.connect(lambda: inventory(self, Path(self.folder.text() or DEFAULT_ROOT)))
+        qrow.addWidget(dataset)
         form.addRow(tr('Notes'), self.notes)
         form.addRow(tr('Save to'), frow)
         form.addRow(tr('Quality'), qrow)
@@ -117,9 +136,13 @@ class RecordPage(QWidget):
         self.connect_btn.clicked.connect(self._toggle_cameras)
         self.record_btn = QPushButton(tr('●  Start recording'))
         self.record_btn.setObjectName("Danger")
+        self.record_btn.setMinimumHeight(48)
+        self.record_btn.setShortcut("F9")
+        self.record_btn.setToolTip("F9")
+        self.connect_btn.setMinimumHeight(48)
         self.record_btn.setEnabled(False)
         self.record_btn.clicked.connect(self._toggle_recording)
-        self.status = QLabel(tr('Cameras not connected.'))
+        self.status = QLabel(tr("Press Connect cameras to check the picture."))
         self.status.setWordWrap(True)
         self.status.setObjectName("Muted")
         bar.addWidget(self.connect_btn)
@@ -130,7 +153,7 @@ class RecordPage(QWidget):
         self.tiles: dict[str, CameraTile] = {}
         self.tile_info: dict[str, QLabel] = {}
         captions = QHBoxLayout()
-        for role in ROLES:
+        for role in VIEWS:
             self.tiles[role] = CameraTile(role)
             info = QLabel(f"{tr(role.capitalize())}: {settings.cameras.get(role) or tr('not assigned')}")
             info.setObjectName("Muted")
@@ -174,7 +197,7 @@ class RecordPage(QWidget):
                 return
             self.close_cameras()
             return
-        if not any(d.strip() for d in self.settings.cameras.values()):
+        if not any(d.strip() for d in self.settings.cameras.values()) and not any(w.text().strip() for w in self.extra_views):
             QMessageBox.warning(self, tr('No cameras'), tr('Assign cameras to front / side on the Cameras page first.'))
             return
         w, h = (int(x) for x in self.resolution.currentText().split("x"))
@@ -182,7 +205,9 @@ class RecordPage(QWidget):
         self.status.setText(tr('Connecting cameras…'))
         for role, tile in self.tiles.items():
             tile.clear_frame("connecting…" if self.settings.cameras.get(role, "").strip() else tr('not assigned'))
-        self.opener = _Opener(self.settings, w, h)
+        from dataclasses import replace
+        devices = dict(self.settings.cameras, back=self.extra_views[0].text(), corner=self.extra_views[1].text())
+        self.opener = _Opener(replace(self.settings, cameras=devices), w, h)
         self.opener.done.connect(self._opened)
         self.opener.start()
 
@@ -191,11 +216,11 @@ class RecordPage(QWidget):
         self.opener = None
         self.connect_btn.setEnabled(True)
         if not self.isVisible():  # left the page while connecting: do not hold the cameras
-            rec.close()
+            self._release(rec)
             self.status.setText(tr('Cameras not connected.'))
             return
         if not rec.threads:
-            rec.close()
+            self._release(rec)
             msg = "\n".join(f"{r}: {e}" for r, e in rec.failed.items()) or tr('No camera answered.')
             QMessageBox.warning(self, tr('Cameras'), tr('No camera could be opened.\n\n{0}\n\nA camera can be used by only one program or page at a time: stop live mode on the Evaluate page, leave the Cameras page, close other apps using the cameras (Teams, Zoom, Camera app), then try again.', msg))
             self.status.setText(tr('Cameras not connected.'))
@@ -209,12 +234,26 @@ class RecordPage(QWidget):
         problems = tr('  ·  not working: {0}', ', '.join(rec.failed)) if rec.failed else ""
         self.status.setText(tr('{0} camera(s) ready{1}.', len(rec.threads), problems))
 
+    def _release(self, rec):
+        if not isinstance(rec, MultiCamRecorder):
+            rec.close()
+            return
+        self.connect_btn.setEnabled(False)
+        closer = _Closer(rec)
+        closer.finished.connect(self._released)
+        closer.start()
+        retire(closer)
+
+    def _released(self):
+        self.connect_btn.setEnabled(True)
+
     def close_cameras(self) -> None:
         self.timer.stop()
         if self.recorder is not None:
-            self.recorder.close()
+            self._release(self.recorder)
             self.recorder = None
         self.connect_btn.setText(tr('Connect cameras'))
+        self.labels.setEnabled(True)
         self.record_btn.setEnabled(False)
         self.record_btn.setText(tr('●  Start recording'))
         for tile in self.tiles.values():
@@ -237,16 +276,21 @@ class RecordPage(QWidget):
             notes=self.notes.text().strip(),
         )  # fmt: skip
         try:
+            info.extra = self.labels.read()
+            if info.extra["performer"]:
+                info.cadet, info.cadet_id, info.instructor = "", None, ""
             folder = rec.start(root, info, fps=self.fps.value())
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, tr('Cannot record'), str(exc))
             return
+        self.labels.setEnabled(False)
         self.record_btn.setText(tr('■  Stop recording'))
         self.connect_btn.setEnabled(False)
         self.status.setText(tr('● REC  {0}', folder))
 
     def _stop(self) -> None:
         rec = self.recorder
+        self.labels.setEnabled(True)
         duration = rec.elapsed()
         stats = rec.stats()
         try:
@@ -267,6 +311,7 @@ class RecordPage(QWidget):
             for r, s in stats.items()
         )
         self.status.setText(tr('Saved {0} of {1} ({2:.0f} s).', folder.name, folder.parent.name, duration) + "  " + counts)
+        self.labels.load(dict(self.labels.read(), label="unlabelled", faults=[]))
         self.recorded.emit(str(folder))
 
     def _tick(self) -> None:
@@ -293,6 +338,6 @@ class RecordPage(QWidget):
     def shutdown(self) -> None:
         if self.opener is not None:  # cameras still connecting: wait, then release them
             self.opener.done.disconnect()
-            self.opener.done.connect(lambda rec: rec.close())
+            self.opener.done.connect(lambda rec: rec.close(), Qt.ConnectionType.DirectConnection)
             retire(self.opener)
         self.close_cameras()

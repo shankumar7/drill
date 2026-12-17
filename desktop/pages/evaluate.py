@@ -142,6 +142,10 @@ class EvaluatePage(QWidget):
         right_layout.setContentsMargins(8, 0, 0, 0)
         self.badge = ScoreBadge()
         right_layout.addWidget(self.badge)
+        self.advice = QLabel()
+        self.advice.setWordWrap(True)
+        self.advice.setTextFormat(Qt.TextFormat.PlainText)
+        right_layout.addWidget(self.advice)
         self.rules = RuleTable()
         right_layout.addWidget(self.rules, 3)
         self.coach = CoachPanel()
@@ -195,6 +199,7 @@ class EvaluatePage(QWidget):
 
     def _clear_result(self, message: str) -> None:
         self.result = self.coaching = None
+        self.advice.clear()
         self.badge.clear(message)
         self.rules.setRowCount(0)
         self.coach.clear(tr('Corrections appear here after an evaluation.'))
@@ -236,6 +241,8 @@ class EvaluatePage(QWidget):
 
     def _show_result(self, best: PositionResult | None) -> None:
         if best is None:  # nothing to judge yet: keep the last result, if there is one, so it can be saved
+            if self.result is not None and self.live is not None:
+                self.badge.verdict.setText(tr("Last result") + " · " + tr(self.result.verdict))
             if self.result is None:
                 self.badge.clear(tr('Watching for {0}…', tr(POSITION_TITLES[self._position()])))
             return
@@ -356,6 +363,8 @@ class EvaluatePage(QWidget):
         cameras = {phone_view: "phone"} if phone_view else self.settings.cameras
         self.live = LiveWorker(cameras, self._position(), self._height(), self.settings, self._portraits(), self.cadet_box.currentData() is None,
                                phone=self.phone.hub if phone_view else None)
+        if hasattr(self.live, "advice"):
+            self.live.advice.connect(self._advice)
         self.live.frames.connect(self._on_live_frames)
         self.live.result.connect(lambda r: self._show_result(r))
         self.live.status.connect(self.progress_label.setText)
@@ -365,6 +374,14 @@ class EvaluatePage(QWidget):
         self.cadet_box.setEnabled(False)  # the lock, height and saved record are for this cadet
         self.relock_btn.setEnabled(True)
         self.run_btn.setText(tr('Stop live'))
+
+    def _advice(self, hints):
+        if self.sender() is not self.live:
+            return
+        titles = {"different": tr("Different drill"), "estimate": tr("ML estimate, experimental"),
+                  "fault": tr("Check again")}
+        self.advice.setText("\n".join(f"{titles[kind]} · {tr(label)} · {version} · {p:.0%}"
+                                       for kind, label, version, p in hints))
 
     def _on_live_frames(self, frames: dict) -> None:
         statuses = self._statuses()
@@ -384,6 +401,7 @@ class EvaluatePage(QWidget):
 
     def _release_live(self, message: str) -> None:
         """Let the live worker go; Start stays disabled until it has released the cameras."""
+        self.advice.clear()
         worker, self.live = self.live, None
         if worker is None:
             return
@@ -467,5 +485,9 @@ class EvaluatePage(QWidget):
             source=tr('live cameras'), rules=rule_rows(self.result), snapshots=dict(self.last_frames),
             coaching=coaching_html(self.coaching) if self.coaching is not None else "",
         )  # fmt: skip
-        write_pdf(path, html_text)
+        try:
+            write_pdf(path, html_text)
+        except OSError:
+            QMessageBox.warning(self, tr("Export report"), tr("PDF not saved. Check disk space or choose another folder."))
+            return
         self.progress_label.setText(tr('Report saved: {0}', path))

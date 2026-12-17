@@ -575,3 +575,41 @@ CATALOG: dict[str, tuple[str, str]] = {
     "dahina baju aage kandhe ki line mein": ("दाहिना बाज़ू आगे कंधे की लाइन में", "dahina baju aage kandhe ki line mein"),
 }
 # fmt: on
+
+CATALOG.update({
+    "Take incomplete. Check cables and free disk space, then record again.": ("रिकॉर्डिंग अधूरी है। तार और खाली जगह जाँचकर फिर रिकॉर्ड करें।", "Cable aur khaali jagah jaanchkar phir record karein."),
+    " · Evidence quality {0:.0%}": (" · दृश्य गुणवत्ता {0:.0%}", " · Drishya gunvatta {0:.0%}"),
+    "1. Connect cameras": ("१. कैमरे जोड़ें", "1. Camera jodein"),
+    "2. Mark the floor": ("२. ज़मीन के निशान चुनें", "2. Zameen ke nishaan chunein"),
+    "3. Try a live evaluation": ("३. लाइव मूल्यांकन आज़माएँ", "3. Live jaanch karein"),
+    "Finish setup": ("सेटअप पूरा करें", "Setup poora karein"),
+    "Dataset": ("रिकॉर्डिंग का विवरण", "Recording ka vivaran"),
+    "Training label": ("अभ्यास विवरण", "Abhyas vivaran"),
+    "Code e.g. P001": ("कोड जैसे P001", "Code jaise P001"),
+    "unlabelled": ("जाँच बाकी", "Jaanch baaki"), "correct": ("सही", "Sahi"),
+    "incorrect": ("गलत", "Galat"), "broken": ("खराब", "Kharaab"),
+    "daylight": ("दिन की रोशनी", "Din ki roshni"), "dim": ("कम रोशनी", "Kam roshni"),
+    "artificial": ("बल्ब", "Bulb"), "backlit": ("पीछे से रोशनी", "Peechhe se roshni"),
+    "indoor": ("अंदर", "Andar"), "outdoor": ("बाहर", "Baahar"),
+    "Faults ({0})": ("गलतियाँ ({0})", "Galtiyan ({0})"),
+    "Save review": ("जाँच सहेजें", "Jaanch save karein"),
+    "Use P and 3–8 digits. Mark faulty takes incorrect.": ("P के बाद ३–८ अंक डालें। गलती हो तो गलत चुनें।", "P ke baad 3–8 ank likhein. Galti ho to galat chunein."),
+    "Drill                          Good  Faulty  People  Unlabelled  Broken  Need +good/faulty/people": ("ड्रिल   सही   गलत   व्यक्ति   जाँच बाकी   खराब   कमी (सही/गलत/व्यक्ति)", "Drill   Sahi   Galat   Vyakti   Jaanch baaki   Kharaab   Kami"),
+})
+
+CATALOG.update({
+    "corner": ("कोना", "Kona"),
+    "Choose trained model…": ("प्रशिक्षित मॉडल चुनें…", "Prashikshit model chunein…"),
+    "Active model": ("चालू मॉडल", "Chalu model"),
+    "Activate model": ("मॉडल चालू करें", "Model chalu karein"),
+    "No eligible improvement. Keep collecting labelled takes.": ("बेहतर मॉडल अभी उपलब्ध नहीं है। जाँची गई रिकॉर्डिंग जोड़ें।", "Behtar model abhi nahin mila. Jaanchi recording jodein."),
+    "Different drill": ("अलग ड्रिल", "Alag drill"),
+    "ML estimate, experimental": ("मॉडल का अनुमान, प्रयोगात्मक", "Model ka prayogik anumaan"),
+    "Check again": ("दोबारा जाँचें", "Phir jaanchein"),
+})
+
+CATALOG["PDF not saved. Check disk space or choose another folder."] = (
+    "PDF नहीं सहेजी गई। खाली जगह जाँचें या दूसरा फ़ोल्डर चुनें।",
+    "PDF save nahin hui. Khaali jagah jaanchein ya doosra folder chunein.")
+CATALOG["Last result"] = ("पिछला परिणाम", "Pichhla natija")
+CATALOG["Press Connect cameras to check the picture."] = ("तस्वीर जाँचने के लिए कैमरे जोड़ें दबाएँ।", "Tasveer dekhne ke liye camera jodein dabayein.")

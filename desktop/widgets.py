@@ -263,7 +263,7 @@ class CoachPanel(QFrame):
         layout.setContentsMargins(10, 8, 10, 8)
         head = QHBoxLayout()
         self.title = QLabel(tr('Coach'))
-        self.title.setStyleSheet("font-size: 22pt; font-weight: 700;")
+        self.title.setStyleSheet("font-size: 11pt; font-weight: 700;")
         self.state = QLabel("")
         self.state.setObjectName("Muted")
         self.ask_btn = QPushButton(tr('✨ Ask AI coach'))

@@ -282,6 +282,23 @@ class SettingsPage(QWidget):
         self._coach_probe.result.connect(show)
         self._coach_probe.start()
 
+    def _promote(self):
+        from PySide6.QtWidgets import QInputDialog
+        from backend.ml.registry import MODELS, promote, active
+        versions = sorted((p.parent.name for p in MODELS.glob("*/manifest.json")), reverse=True)
+        if versions:
+            version, ok = QInputDialog.getItem(self, tr("Activate model"), tr("Active model") + " · " +
+                                               (active() or "—"), versions, 0, False)
+            if not ok:
+                return
+            try:
+                if promote(version):
+                    QMessageBox.information(self, tr("Active model"), version)
+                    return
+            except (OSError, KeyError, ValueError, TypeError):
+                pass
+        QMessageBox.warning(self, tr("Activate model"), tr("No eligible improvement. Keep collecting labelled takes."))
+
     def _data_tab(self) -> QWidget:
         page, form = self._page()
         folder = QLabel(str(data_dir()))
@@ -301,6 +318,9 @@ class SettingsPage(QWidget):
         tools.addStretch(1)
         form.addRow(tr('Data tools'), tools)
 
+        activate = QPushButton(tr("Choose trained model…"))
+        activate.clicked.connect(self._promote)
+        form.addRow("", activate)
         self.info_form = QFormLayout()
         info_box = QWidget()
         info_box.setLayout(self.info_form)

@@ -119,8 +119,12 @@ class _CameraThread:
             )
         if not writer.isOpened():
             raise RuntimeError(f"Cannot write {self.part_path}")
-        log = (folder / f"{self.role}_frames.csv").open("w", encoding="utf-8")
-        log.write("frame,capture_time_s\n")
+        try:
+            log = (folder / f"{self.role}_frames.csv").open("w", encoding="utf-8")
+            log.write("frame,capture_time_s\n")
+        except OSError:
+            writer.release()
+            raise
         with self.lock:
             self.t0, self.fps = t0, fps
             self.stats.captured = self.stats.written = self.stats.dropped = 0
@@ -284,8 +288,7 @@ class MultiCamRecorder:
             for cam in self.threads.values():
                 cam.begin(folder, t0, fps)
         except Exception:
-            for cam in self.threads.values():
-                cam.end()
+            self._finish()
             raise
         self.folder, self.started_at, self._info, self._fps = folder, t0, info, fps
         self._started_iso = datetime.now().isoformat(timespec="seconds")

@@ -75,17 +75,6 @@ def get_estimator(settings: Settings):
     return _estimator
 
 
-def _warm_coach(settings: Settings) -> None:
-    from backend.coach import LocalModel
-
-    try:
-        model = LocalModel(settings.coach_model, settings.coach_url)
-        if model.ensure_running() and model.status()[0]:
-            model.warm()
-    except Exception:  # noqa: BLE001 - the coach falls back to drill cues
-        logging.getLogger("drilleval").info("AI coach warm-up skipped", exc_info=True)
-
-
 class ModelWarmup(QThread):
     """Load the pose model and run it once on a blank frame when the app opens, so the
     first evaluation starts at once instead of pausing to load weights and CUDA kernels."""
@@ -104,8 +93,6 @@ class ModelWarmup(QThread):
             estimator = get_estimator(self.settings)
             estimator(np.zeros((480, 640, 3), dtype=np.uint8))
             self.ready.emit(estimator.name)
-            if self.settings.coach_ai:  # load the AI coach too (plain thread: never blocks closing)
-                threading.Thread(target=_warm_coach, args=(self.settings,), daemon=True).start()
         except Exception as exc:  # the first evaluation will retry and show the error
             traceback.print_exc()
             self.failed.emit(f"{type(exc).__name__}: {exc}")
@@ -123,9 +110,29 @@ def now_status_due(worker) -> bool:
     return False
 
 
+def recent_history(history, now, window, offline):
+    """Camera futures can arrive in any order. Drop a view once the person is gone."""
+    newest = {}
+    for o in history:
+        newest[o.view] = max(newest.get(o.view, o.t), o.t)
+    return deque(o for o in history if o.t >= now-window and o.view not in offline
+                 and newest[o.view] >= now-1.0)
+
+
+def judge_with_advice(observations, position, height, pace):
+    result = judge_window(observations, position, height, pace)
+    try:
+        from backend.ml.registry import advise
+        return result, advise(observations, position, result)
+    except Exception:
+        logging.exception("Optional local model unavailable")
+        return result, []
+
+
 class LiveWorker(QThread):
     """Read live cameras, estimate pose, and re-evaluate the last few seconds."""
 
+    advice = Signal(object)
     frames = Signal(object)  # {view: (image, pose | None)}
     result = Signal(object)  # PositionResult | None
     status = Signal(str)
@@ -339,17 +346,18 @@ class LiveWorker(QThread):
                             self.height_cm = measured
                     self.status.emit(text)
                 now = time.monotonic() - start
-                cutoff = now - (self.ONCE_WINDOW_S if self.position in ONCE else self.WINDOW_S)
-                if history and min(o.t for o in history) < cutoff:
-                    history = deque(o for o in history if o.t >= cutoff)
-                offline = [view for view, src in sources.items() if not src.online]
-                if offline:
-                    offline_set = set(offline)
-                    history = deque(o for o in history if o.view not in offline_set)
+                offline = {view for view, src in sources.items() if not src.online}
+                window = self.ONCE_WINDOW_S if self.position in ONCE else self.WINDOW_S
+                if history:
+                    history = recent_history(history, now, window, offline)
+                    if not history:
+                        self.advice.emit([])
+                        self.result.emit(None)
                 if pending is not None and pending.done():
                     try:
-                        value = pending.result()
-                        if judged == self._generation:  # not asked for under an earlier drill or cadet
+                        value, hints = pending.result()
+                        if judged == self._generation and history and judged_views <= {o.view for o in history}:  # not asked for under an earlier drill or cadet
+                            self.advice.emit(hints)
                             self.result.emit(value)
                             if value is not None and self.position in ONCE:
                                 judged_once = judged  # keep this judgement until asked again
@@ -360,9 +368,10 @@ class LiveWorker(QThread):
                 if pending is None and judged_once != self._generation and now - last_eval >= self.EVAL_EVERY_S and history:
                     last_eval = now
                     judged = self._generation
+                    judged_views = {o.view for o in history}
                     args = (list(history), self.position, self.height_cm, self.settings.paces_per_min)
                     try:
-                        pending = judge.submit(judge_window, *args)
+                        pending = judge.submit(judge_with_advice, *args)
                     except Exception:  # noqa: BLE001 - the scoring process died: start another
                         fault("scoring")
                         judge.shutdown(wait=False, cancel_futures=True)

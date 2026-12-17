@@ -340,6 +340,9 @@ def test_a_take_is_one_click_to_start_and_one_to_stop(app, tmp_path, monkeypatch
     deadline = time.time() + 20
     while not page.record_btn.isEnabled() and time.time() < deadline:
         app.processEvents()
+    page.labels.code.setText("P001")
+    page.labels.fields["label"].setCurrentIndex(2)
+    page.labels.actions["heels_together"].setChecked(True)
     for take in (1, 2):
         page.record_btn.click()
         assert page.recorder.recording
@@ -348,6 +351,17 @@ def test_a_take_is_one_click_to_start_and_one_to_stop(app, tmp_path, monkeypatch
         folder = tmp_path / "rec" / "Dataset" / "Savdhan" / f"take_{take}"
         assert not page.recorder.recording and (folder / "front.mp4").exists() and (folder / "side.mp4").exists()
         assert f"take_{take}" in page.status.text()
+        import json
+        meta = json.loads((folder / "take.json").read_text())
+        assert meta["performer"] == "P001" and not meta["cadet"]
+        assert meta["label"] == ("incorrect" if take == 1 else "unlabelled")
+        assert meta["faults"] == (["heels_together"] if take == 1 else [])
     page.close_cameras()
     page.shutdown()
     page.store.close()
+
+
+def test_missing_pdf_destination_is_an_error(app, tmp_path):
+    from desktop.report import write_pdf
+    with pytest.raises(OSError):
+        write_pdf(tmp_path / "missing" / "report.pdf", "<p>Test</p>")

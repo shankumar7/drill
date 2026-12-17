@@ -166,7 +166,32 @@ class MainWindow(QMainWindow):
         self.nav.idClicked.connect(self.show_page)
 
         layout.addWidget(sidebar)
-        layout.addWidget(self.pages, 1)
+        body = QVBoxLayout()
+        body.addWidget(self.pages, 1)
+        layout.addLayout(body, 1)
+        if startup is not None and not (data_dir() / "setup.done").exists():
+            guide = QPushButton()
+            guide.setMinimumHeight(48)
+            body.insertWidget(0, guide)
+            steps = iter([("cameras", "1. Connect cameras"), ("calibration", "2. Mark the floor"),
+                          ("evaluate", "3. Try a live evaluation"), (None, "Finish setup")])
+
+            def advance():
+                page, label = next(steps)
+                guide.setText(tr(label))
+                guide.clicked.disconnect()
+                if page:
+                    def visit():
+                        self.show_page_named(page)
+                        advance()
+                    guide.clicked.connect(visit)
+                else:
+                    def finish():
+                        (data_dir() / "setup.done").touch()
+                        guide.hide()
+                    guide.clicked.connect(finish)
+            guide.clicked.connect(advance)
+            advance()
         self.setCentralWidget(central)
         self.evaluate.refresh_cadets()
         self.model_status = tr('Pose model: loading…')

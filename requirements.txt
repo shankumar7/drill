@@ -1,6 +1,7 @@
 # Drill Evaluation desktop app
 # On Windows with an RTX 50-series GPU install PyTorch from the CUDA index first (see README).
 numpy
+scikit-learn>=1.4
 opencv-python
 torch>=2.7
 torchvision
