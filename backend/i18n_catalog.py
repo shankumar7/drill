@@ -465,6 +465,10 @@ CATALOG: dict[str, tuple[str, str]] = {
     "No Hindi voice": ("हिंदी आवाज़ नहीं है", "Hindi awaaz nahi hai"),
     "Windows has no Hindi voice yet. Open Settings → Time & language → Speech → Add voices, add Hindi, then press the button again.": ("Windows में अभी हिंदी आवाज़ नहीं है। Settings → Time & language → Speech → Add voices खोलें, Hindi जोड़ें, फिर बटन दोबारा दबाएँ।", "Windows mein abhi Hindi awaaz nahi hai. Settings → Time & language → Speech → Add voices kholo, Hindi jodo, phir button dobara dabao."),
     # ---------------- phone app
+    'Check for updates': ('अपडेट देखें', 'Update check karein'),
+    'You have the latest version.': ('आपके पास नया वर्ज़न है।', 'Aapke paas latest version hai.'),
+    'Download update': ('अपडेट डाउनलोड करें', 'Update download karein'),
+    'Could not check for updates': ('अपडेट नहीं देख सके', 'Update check nahi ho saka'),
     'PC address (shown on the PC)': ('PC का पता (PC पर दिखता है)', 'PC ka address (PC par dikhta hai)'),
     'Code': ('कोड', 'Code'),
     'Connect to the PC': ('PC से जुड़ें', 'PC se jodein'),

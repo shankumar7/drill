@@ -61,6 +61,10 @@ class PhoneBridge(QObject):
     def labels() -> dict:
         """The phone app's own texts, so it speaks the PC's language."""
         return {
+            'check_updates': tr('Check for updates'),
+            'up_to_date': tr('You have the latest version.'),
+            'get_update': tr('Download update'),
+            'update_failed': tr('Could not check for updates'),
             'address': tr('PC address (shown on the PC)'),
             'code': tr('Code'),
             'connect': tr('Connect to the PC'),

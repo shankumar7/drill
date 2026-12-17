@@ -18,6 +18,9 @@ With the phone at the side, the hand signal has not been tried and one arm may h
 
 On one shared trusted network the PC's `192.168.…` address works without Tailscale, but the pictures are then not encrypted (plain HTTP).
 
+## Updates
+From 1.0.1 the app looks at this repository's newest GitHub release when it opens (only if the phone has internet) and offers **Download update**; open the downloaded file to install it over the old one. **Check for updates** asks again. Nothing about the phone or cadets is sent.
+
 ## Building and installing the app
 The source is in `android/` (Kotlin, CameraX). With JDK 17, Gradle 8.9 and the Android SDK (platform 35, build-tools 34) in `tools\android-build`, build it with:
 

@@ -1,4 +1,6 @@
-# Drill Evaluation 1.0.0
+# Drill Evaluation 1.0.1
+
+New: the phone app checks for updates and offers the download. Installs over 1.0.0.
 
 An Android phone as one camera for the drill evaluation PC app (SDD, MCEME). The phone is camera and screen; the PC does the scoring.
 

@@ -1,7 +1,9 @@
 package `in`.mceme.drillphone
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
@@ -44,6 +46,10 @@ class MainActivity : AppCompatActivity() {
 
     // the PC sends these in its own language; the English here is for before the first connection
     private val english = mapOf(
+        "check_updates" to "Check for updates",
+        "up_to_date" to "You have the latest version.",
+        "get_update" to "Download update",
+        "update_failed" to "Could not check for updates",
         "address" to "PC address (shown on the PC)",
         "code" to "Code",
         "connect" to "Connect to the PC",
@@ -60,6 +66,8 @@ class MainActivity : AppCompatActivity() {
         "not_reached" to "PC not reached",
         "wrong_code" to "The code was not accepted. Type the code now shown on the PC.",
     )
+
+    private var update: Updates.Release? = null // newer release found, if any
 
     private var drills = listOf<Pair<String, String>>()
     private var cadets = listOf<Pair<Int?, String>>()
@@ -80,6 +88,8 @@ class MainActivity : AppCompatActivity() {
         find<Button>(R.id.save).setOnClickListener { save() }
         find<Button>(R.id.change).setOnClickListener { disconnect("") }
         enable(R.id.save, false)
+        find<Button>(R.id.update).setOnClickListener { update?.let { open(it.download) } ?: checkForUpdate(asked = true) }
+        checkForUpdate(asked = false)
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             openCamera()
         } else {
@@ -111,11 +121,39 @@ class MainActivity : AppCompatActivity() {
         find<TextView>(R.id.drillCaption).text = label("drill")
         find<TextView>(R.id.viewCaption).text = label("stand")
         find<Button>(R.id.save).text = label("save")
+        showUpdate()
         val side = find<Spinner>(R.id.view).selectedItemPosition
         spinner(R.id.view, listOf(label("front"), label("side")))
         if (side > 0) find<Spinner>(R.id.view).setSelection(side)
         showButton(streaming)
     }
+
+    private fun installed(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
+
+    private fun showUpdate() {
+        val found = update
+        find<Button>(R.id.update).text = if (found == null) label("check_updates") else "${label("get_update")} ${found.version}"
+        find<TextView>(R.id.version).text = "v${installed()}"
+    }
+
+    /** Quietly at start (a phone with no internet just carries on); with an answer when asked. */
+    private fun checkForUpdate(asked: Boolean) {
+        Thread {
+            val answer = runCatching { Updates.latest() }
+            runOnUiThread {
+                answer.onSuccess {
+                    update = it.takeIf { release -> Updates.isNewer(release.version, installed()) }
+                    showUpdate()
+                    if (asked && update == null) say(label("up_to_date"))
+                }.onFailure {
+                    if (asked) say("${label("update_failed")}: ${it.message}")
+                }
+            }
+        }.start()
+    }
+
+    /** The phone's browser downloads the APK; opening it installs over this one. */
+    private fun open(address: String) = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
 
     private fun enable(id: Int, on: Boolean) {
         find<View>(id).isEnabled = on
@@ -234,7 +272,7 @@ class MainActivity : AppCompatActivity() {
         val button = find<Button>(R.id.start)
         button.text = label(if (live) "stop" else "start")
         // while live only the picture, the score and Stop are needed
-        for (id in intArrayOf(R.id.pickers, R.id.change)) find<View>(id).visibility = if (live) View.GONE else View.VISIBLE
+        for (id in intArrayOf(R.id.pickers, R.id.change, R.id.updates)) find<View>(id).visibility = if (live) View.GONE else View.VISIBLE
         button.setBackgroundResource(if (live) R.drawable.button_stop else R.drawable.button_primary)
     }
 

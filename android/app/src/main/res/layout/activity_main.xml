@@ -149,6 +149,12 @@
                     android:text="Save to cadet record"
                     android:textColor="@color/ink" />
             </LinearLayout>
+
+            <LinearLayout android:id="@+id/updates" style="@style/Card">
+
+                <androidx.appcompat.widget.AppCompatButton android:id="@+id/update" style="@style/Action" android:layout_marginTop="0dp" android:background="@drawable/button_plain" android:text="Check for updates" android:textColor="@color/ink" />
+                <TextView android:id="@+id/version" style="@style/Caption" android:gravity="center" />
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 </LinearLayout>
