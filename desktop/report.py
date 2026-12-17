@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMarginsF, QSizeF
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMarginsF, QSizeF, QSaveFile
 from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter, QTextDocument
 
 from desktop.theme import STATUS_COLOURS, STATUS_LABELS, VERDICT_COLOURS
@@ -99,7 +99,10 @@ def build_html(
 
 
 def write_pdf(path: str | Path, html_text: str) -> None:
-    writer = QPdfWriter(str(path))
+    destination = QSaveFile(str(path))
+    if not destination.open(QIODevice.OpenModeFlag.WriteOnly):
+        raise OSError(destination.errorString())
+    writer = QPdfWriter(destination)
     writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
     writer.setPageLayout(QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait, QMarginsF(12, 12, 12, 12)))
     writer.setResolution(110)
@@ -107,3 +110,6 @@ def write_pdf(path: str | Path, html_text: str) -> None:
     doc.setHtml(html_text)
     doc.setPageSize(QSizeF(writer.width(), writer.height()))
     doc.print_(writer)
+    del writer
+    if destination.size() == 0 or not destination.commit():
+        raise OSError(destination.errorString())

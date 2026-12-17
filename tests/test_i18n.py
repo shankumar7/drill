@@ -125,6 +125,12 @@ def answer(dialog):
     return QDialog.DialogCode.Accepted
 
 language_dialog.LanguageDialog.exec = answer
+# Exercise the splash, real window and translation without compiling TensorRT engines.
+from desktop import workers
+from unittest.mock import Mock
+workers.get_estimator = lambda settings: fake
+fake = Mock()
+fake.name = "test"
 
 def run(*args):
     def check():
@@ -142,8 +148,15 @@ def run(*args):
         from backend.coach.local_model import stop_started_server
         stop_started_server()  # a server this run started would keep the output pipe open
         print("STARTED", ok, flush=True)
-        import os; os._exit(0)
-    QTimer.singleShot(1500, check)
+        QApplication.closeAllWindows()
+        QApplication.quit()
+    def ready():
+        from desktop.main_window import MainWindow
+        if any(isinstance(w, MainWindow) and w.isVisible() for w in QApplication.topLevelWidgets()):
+            check()
+        else:
+            QTimer.singleShot(100, ready)
+    QTimer.singleShot(100, ready)
     return real()
 
 real = QApplication.exec
@@ -161,7 +174,7 @@ def test_the_app_starts_and_translates_dialog_buttons(tmp_path):
     env = {**os.environ, "DRILLEVAL_HOME": str(tmp_path), "QT_QPA_PLATFORM": "offscreen", "PYTHONPATH": str(root)}
     done = subprocess.run([sys.executable, "-c", STARTUP], cwd=root, env=env, capture_output=True, timeout=120)
     out = done.stdout.decode(errors="replace")
-    assert "STARTED True" in out, out + done.stderr.decode(errors="replace")[-3000:]
+    assert done.returncode == 0 and "STARTED True" in out, out + done.stderr.decode(errors="replace")[-3000:]
 
 
 def test_saving_a_new_language_switches_the_app_at_once(tmp_path, monkeypatch, hindi):
