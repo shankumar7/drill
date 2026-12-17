@@ -414,3 +414,12 @@ For integer USB devices, `open_capture()` requests MJPG and 1280x720 only when t
 ## Verification boundary
 
 No files under `data/app` or `data/footage` were accessed. I did not rerun tests, exercise physical cameras, induce inference delays, or measure identity false accepts. These findings are source-confirmed paths with runtime frequency left unverified.
+
+
+## Windows review and local training · 17 December 2026
+
+See [findings and commits](bug_report.md), [profiling](profiling.md), [recording protocol](../docs/RECORDING_PROTOCOL.md) and [model card](../docs/MODEL_CARD.md). The current checkout already supported 12 rule positions including turns and halt. Squad remains switched off as found. Record footage supports labelled training takes, two optional extra cameras and dataset review. The coach loads on demand. No score threshold changed.
+
+Verified on the Windows PC with the project venv. **175 tests passed, exit 0 in 57.48 seconds.** Offscreen English and Hindi screenshots checked for eight pages with synthetic poses and no personal records. A hidden pythonw launch using the desktop entry point and an isolated database reported RTMPose ready and exited 0. Two-view LiveWorker replay exercised the RTX 5070. Local smoke version 20261217T055608083258Z used all 30 takes for training and replay, 61 cached views. Re-evaluation succeeded. No fault or movement target was supported, no independent accuracy was measured and nothing was promoted.
+
+No physical cameras or handset tested. Next verify USB loss, disk exhaustion, crossing cadets, calibration changes, phone reconnect and instructor readability in the field. The earlier native teardown crash is not conclusively diagnosed. Collect verified positive and negative takes, independent performers and timed movement labels before drawing accuracy conclusions. Keep the frozen holdout separate. Settings promotion requires a strict improvement on matched overall correctness. Test directories under data/pytest are retained locally.

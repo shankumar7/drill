@@ -38,11 +38,36 @@ The software is built for and runs on the Windows evaluation PC with an NVIDIA G
 
 The first evaluation downloads the pose model (internet needed once). App data (database, cadet photos, calibration, pose cache, settings) lives in the project's `data\app` folder, and new recordings go to `data\footage\Recordings`. Both are ignored by git, so cadet data never reaches GitHub. Back up the `data` folder to keep it. On first start, data from the old location `%APPDATA%\DrillEval` is copied over.
 
+## Recording and local training
+
+The setup guide opens Cameras, Calibration and a trial evaluation in sequence. Record footage remains on Ctrl+6. Use F9 to start or stop a take and Ctrl+D to inspect the selected recording folder, correct labels and review flagged takes. Front and side follow Cameras. Optional rear and corner devices are entered on Record footage. [Instructor recording protocol](docs/RECORDING_PROTOCOL.md) · [Model card](docs/MODEL_CARD.md) · [Review](agent_handoff/bug_report.md) · [Replay profile](agent_handoff/profiling.md).
+
+From PowerShell at the repository root, using the Windows virtual environment:
+
+```powershell
+$python = "backend\venv\Scripts\python.exe"
+& $python -m pip install scikit-learn
+& $python scripts/dataset_report.py
+& $python scripts/train.py --smoke
+& $python scripts/evaluate_models.py
+```
+
+The smoke run uses the original 30 demonstrations. **These are far too few to establish accuracy.** No fault or movement ground truth is inferred. Smoke versions cannot be activated.
+
+For labelled recordings use the following commands. The default folder is data/footage/Recordings. Pass the same --root path to train and evaluate for another recording location. The dashboard reads the selected recording folder. The report accepts a folder as a positional argument and otherwise scans all local footage.
+
+```powershell
+& $python scripts/train.py --epochs 30
+& $python scripts/evaluate_models.py
+```
+
+The first real run freezes test performers. Inspect version metrics under data/models. Only Settings → Data & system → Choose trained model can activate an eligible model. After activation, run `scripts/evaluate_models.py --review` with the same interpreter for new recordings, then check flagged examples in Dataset. Retrain after instructor review. Rule scores remain authoritative. Never upload the data directory or locally generated reports.
+
 ## Using the app
 
 The whole app works in **English, Hindi or Hinglish**. It asks for the language at every start; tick "Make this the default" to stop it asking, and change it later in Settings → General. Reports follow the language; saved data and CSV exports stay in English, and the labels drawn on the video stay in English letters.
 
-The app opens on the **Dashboard**. The sidebar (with the SDD, MCEME logo and the project logo) switches between nine pages; the footer shows whether the GPU is in use.
+The app opens on the **Dashboard**. The sidebar (with the SDD, MCEME logo and the project logo) switches between eight pages; the footer shows whether the GPU is in use.
 
 | Page | What it does |
 |---|---|
@@ -51,7 +76,7 @@ The app opens on the **Dashboard**. The sidebar (with the SDD, MCEME logo and th
 | **Cadets** | Roster: name, number, unit, **height** (height sets the measurement scale for single-camera footage). **Register cadet** also takes **two photos: front (face) and side**, from any connected camera (or from a file). They are stored only on this PC in `data\app\cadets\<id>\front.jpg, side.jpg`, and deleting a cadet deletes the photos. Can import names and photos from the old app's `cadets.db` (PINs are not imported). |
 | **History** | Saved results per cadet, every check of a selected result, a **score-over-time chart** (green = pass, red = not passed, dashed line = pass mark 80), and **Export CSV** with every check's result (opens in Excel). |
 | **Cameras** | Which camera is front and which is side, with live previews. See below. |
-| **Record footage** | Records **both cameras at once**, in sync, to build the drill dataset for training. Choose the drill, the cadet, notes and the folder, then press *Connect cameras* and *Start recording*. Each take is saved as `Dataset\<Drill>\take_N\front.mp4, side.mp4`, the same layout as the shared footage, so `scripts\evaluate_take.py` and `scripts\inventory_footage.py` read it directly. It also writes `take.json` (drill, cadet, instructor, time, cameras, frame counts) and per-camera frame timestamps. A take is never overwritten, a file is only named `.mp4` once it is closed properly, and recording refuses to start with less than 2 GB free. |
+| **Record footage** | Records **up to four cameras at once**, in sync, to build the drill dataset for training. Choose the drill, an anonymous code, labels, conditions, notes and the folder, then press *Connect cameras* and *Start recording*. Each take is saved as `Dataset\<Drill>\take_N\front.mp4, side.mp4`, the same layout as the shared footage, so `scripts\evaluate_take.py` and `scripts\inventory_footage.py` read it directly. It also writes `take.json` (drill, cadet, instructor, time, cameras, frame counts) and per-camera frame timestamps. A take is never overwritten, a file is only named `.mp4` once it is closed properly, and recording refuses to start with less than 2 GB free. |
 | **Calibration** | (Where to put the cameras, with exact distances: [docs/camera_placement.svg](docs/camera_placement.svg).) Once after mounting the cameras: put four markers at the corners of a measured rectangle on the parade ground, then click them in each camera's image (front-right, front-left, rear-left, rear-right). |
 | **Settings** | Five tabs. **General:** instructor and unit (printed on reports). **Evaluation:** pass mark (default 80), default cadet height, quick-march standard (unit 120, recruits 135, rifle units 140, NCC boys 116, NCC girls 110 paces/min). **Pose model:** model, RTMPose accuracy (balanced / most accurate / fastest), YOLO weights, GPU or CPU; a change reloads the model in the background. **Recording & photos:** recordings folder, resolution, frame rate, and whether both cadet photos are required. **Data & system:** open the data folder, back up data to a .zip, and GPU / CUDA / ONNX Runtime / disk information. Unsaved changes are marked, *Undo changes* and *Restore defaults* are available, Ctrl+S saves, and leaving the page with unsaved changes asks first. |
 

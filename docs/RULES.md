@@ -123,3 +123,51 @@ Heading is read from the order of the shoulders and, side on, from the nose, to 
 
 Footage notes: the front and back files of the Dayne_Mudh take show marching, so that turn was checked on its side view only. Tham has front views only.
 
+
+## Evidence handling · 17 December 2026
+
+No numerical target or tolerance changed. Minimum support stays at four frames, now from a single physical camera and facing. Previously all cameras with that facing were pooled and the first allowed facing won. Now the strongest eligible view supplies a confidence-weighted median. Evidence quality combines coverage and available pose confidence. It is not a calibrated likelihood of passing.
+
+For Halpe-26 a hidden heel now leaves heel spacing unjudged. Previously the software used the ankle even for a missing heel observation. The COCO-17 fallback still uses the historical ankle proxy because it has no heel landmarks. Both hands behind the back now uses the smaller of the two wrist setbacks instead of their average. In the regression case the old 14.1 cm passed while one wrist was at the hip. The new measurement is 0 cm, against the unchanged 7 cm minimum.
+
+### Reference replay
+
+Balanced RTMPose, 30 original takes, best complete rule result per take where available. Counts below show observable checks and FAIL flags. **Accuracy is unknown for every check** because none of the 30 has independent check labels. Zero observations means no measurement. Flags are not confirmed errors. Do not tune thresholds on these examples.
+
+| Rule ID | Judged | FAIL flags |
+|---|---:|---:|
+| heels_together | 10 | 0 |
+| feet_30_degrees | 1 | 0 |
+| left_knee_braced | 4 | 0 |
+| right_knee_braced | 4 | 0 |
+| left_arm_at_seam | 10 | 0 |
+| left_arm_hanging | 10 | 0 |
+| right_arm_at_seam | 5 | 0 |
+| right_arm_hanging | 5 | 0 |
+| body_upright | 4 | 0 |
+| no_side_lean | 6 | 0 |
+| neck_to_collar | 2 | 0 |
+| shoulders_level | 6 | 0 |
+| fists_closed | 0 | 0 |
+| eyes_front | 0 | 0 |
+| heel_gap_12in | 2 | 0 |
+| toe_gap_18in | 2 | 0 |
+| hands_behind_back | 2 | 1 |
+| hands_clasped_behind | 0 | 0 |
+| salute_right_hand | 5 | 0 |
+| salute_upper_arm_level | 5 | 0 |
+| salute_hand_at_eyebrow | 5 | 0 |
+| salute_forearm_angle | 5 | 0 |
+| head_to_front | 2 | 0 |
+| head_to_right | 1 | 0 |
+| head_to_left | 2 | 0 |
+| turn_right | 0 | 0 |
+| turn_left | 1 | 0 |
+| turn_about | 1 | 0 |
+| halt_from_march | 2 | 0 |
+| halt_steady | 2 | 0 |
+| cadence | 1 | 1 |
+| cadence_slow | 0 | 0 |
+| pace_length | 0 | 0 |
+| arm_swing_forward | 1 | 0 |
+| arms_still_slow_march | 0 | 0 |
