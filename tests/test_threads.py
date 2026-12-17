@@ -8,11 +8,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 def test_retired_slow_thread_is_not_destroyed_while_running():
     """Stopping 3 cameras can outlast a short wait; dropping the QThread then used to
     abort the whole app ("QThread: Destroyed while thread is still running")."""
-    from PySide6.QtCore import QCoreApplication, QThread
+    from PySide6.QtCore import QThread
+    from PySide6.QtWidgets import QApplication
 
     from desktop.threads import _ALIVE, retire, wait_all
 
-    app = QCoreApplication.instance() or QCoreApplication([])
+    app = QApplication.instance() or QApplication([])
 
     class SlowStop(QThread):
         def run(self):
@@ -31,3 +32,18 @@ def test_retired_slow_thread_is_not_destroyed_while_running():
         time.sleep(0.05)
     wait_all(1000)
     assert not _ALIVE  # it finished and was released; the process is still alive
+
+
+def test_wait_all_releases_completed_worker_without_gui_events():
+    from PySide6.QtCore import QThread
+    from desktop.threads import _ALIVE, retire, wait_all
+
+    class Brief(QThread):
+        def run(self):
+            self.msleep(30)
+
+    worker = Brief()
+    worker.start()
+    retire(worker)
+    wait_all()
+    assert not worker.isRunning() and worker not in _ALIVE

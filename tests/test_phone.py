@@ -107,3 +107,11 @@ def test_empty_frame_then_reconnect(served):
     hub, server, _ = served
     assert status_of(server, "/frame", data=b"") == 400
     assert call(server, "/hello")["protocol"] == server_module.PROTOCOL
+
+
+def test_wrong_code_post_delivers_rejection_without_dispatch(served):
+    _, server, commands = served
+    for _ in range(8):
+        assert status_of(server, "/command", data=b'{"name":"save"}', code="wrong") == 401
+    assert not commands
+    assert call(server, "/hello")["protocol"] == server_module.PROTOCOL

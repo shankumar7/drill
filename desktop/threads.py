@@ -27,6 +27,8 @@ def retire(thread: QThread | None) -> None:
         return
     _ALIVE.add(thread)
     thread.finished.connect(lambda t=thread: _ALIVE.discard(t))
+    if not thread.isRunning():  # finished before the connection was installed
+        _ALIVE.discard(thread)
 
 
 def wait_all(timeout_ms: int = 8000) -> None:
@@ -35,6 +37,7 @@ def wait_all(timeout_ms: int = 8000) -> None:
         if not thread.wait(timeout_ms):
             LOGGER.warning("Waiting for %s to finish safely", thread.objectName())
             thread.wait()
+        _ALIVE.discard(thread)  # queued finished may not run during shutdown
 
 
 _fault_file = None  # kept open for faulthandler

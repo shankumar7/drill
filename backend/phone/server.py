@@ -169,10 +169,12 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply(404, {"error": "Not found"})
 
     def do_POST(self) -> None:  # noqa: N802
+        # On Windows closing a socket with an unread body can reset the connection
+        # before the phone receives the 401. Read only the bounded request bytes.
+        body = self._body()
         if not self._allowed():
             return
         hub = self.server.owner.hub
-        body = self._body()
         if body is None:
             self._reply(413, {"error": "Too large"})
         elif self.path == "/frame":
