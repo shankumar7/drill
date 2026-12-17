@@ -330,7 +330,7 @@ class MainWindow(QMainWindow):
 
     def _release(self) -> None:
         self.voice.stop()
-        self.warmup.wait(5000)
+        retire(self.warmup)
         self.evaluate.shutdown()
         self.cameras.shutdown()
         self.record.shutdown()

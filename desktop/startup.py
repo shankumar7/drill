@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from backend.i18n import t as tr
 import logging
-import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -32,7 +31,7 @@ class StartupResult:
 
 
 class StartupLoader(QThread):
-    """Loads the pose model and the AI coach off the GUI thread."""
+    """Loads the pose model (coach loads on demand) off the GUI thread."""
 
     progress = Signal(int, str)  # percent, status line
     warning = Signal(str)
@@ -46,22 +45,6 @@ class StartupLoader(QThread):
     def _warn(self, text: str) -> None:
         self.result.warnings.append(text)
         self.warning.emit(text)
-
-    def _load_coach(self) -> None:
-        try:
-            from backend.coach import LocalModel
-
-            model = LocalModel(self.settings.coach_model, self.settings.coach_url)
-            if model.ensure_running() and model.status()[0]:
-                model.warm()
-                self.result.coach_ready = True
-            else:
-                self.result.coach_ready = False
-                self._warn(tr('AI coach is not set up: using drill cues'))
-        except Exception as exc:  # noqa: BLE001 - the coach falls back to drill cues
-            LOGGER.info("AI coach warm-up skipped", exc_info=True)
-            self.result.coach_ready = False
-            self._warn(tr('AI coach unavailable ({0}): using drill cues', type(exc).__name__))
 
     def _load_pose(self) -> None:
         try:
@@ -78,18 +61,9 @@ class StartupLoader(QThread):
 
     def run(self) -> None:
         try:
-            coach = None
-            if self.settings.coach_ai:
-                self.progress.emit(10, tr('Starting AI coach…'))
-                coach = threading.Thread(target=self._load_coach, daemon=True, name="coach-warm")
-                coach.start()
             self.progress.emit(25, tr('Loading pose model on GPU…'))
             self._load_pose()
             self.progress.emit(70, tr('Pose model ready') if self.result.pose_name else tr('Pose model unavailable'))
-            if coach is not None:
-                self.progress.emit(75, tr('Waiting for AI coach…'))
-                coach.join()
-                self.progress.emit(95, tr('AI coach ready') if self.result.coach_ready else tr('AI coach unavailable'))
         except Exception as exc:  # noqa: BLE001 - never block startup
             LOGGER.exception("Startup loader failed")
             self._warn(tr('Startup error: {0}', exc))

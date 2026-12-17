@@ -32,7 +32,9 @@ def retire(thread: QThread | None) -> None:
 def wait_all(timeout_ms: int = 8000) -> None:
     """On exit: give every retired thread time to finish."""
     for thread in list(_ALIVE):
-        thread.wait(timeout_ms)
+        if not thread.wait(timeout_ms):
+            LOGGER.warning("Waiting for %s to finish safely", thread.objectName())
+            thread.wait()
 
 
 _fault_file = None  # kept open for faulthandler
