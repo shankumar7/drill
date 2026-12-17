@@ -37,6 +37,10 @@ from backend.media.encoder import VideoEncoder
 from backend.media.cameras import open_capture, orient, parse_device
 
 MIN_FREE_GB = 2.0  # refuse to record with less free space than this
+# A camera that misses a frame now and then (normal for several USB cameras) is filled
+# with its previous frame on the shared clock. A gap longer than this means the camera
+# stalled: the take's timing can no longer be trusted, so the take is rejected.
+MAX_GAP_S = 1.0
 
 
 def safe_name(text: str) -> str:
@@ -70,6 +74,8 @@ class CameraStats:
     captured: int = 0
     written: int = 0
     dropped: int = 0  # frames lost because the encoder fell behind
+    read_errors: int = 0  # camera reads that returned no picture while recording
+    repeated: int = 0  # frames filled with the previous picture to keep the clock
     error: str = ""
 
 
@@ -128,6 +134,7 @@ class _CameraThread:
         with self.lock:
             self.t0, self.fps = t0, fps
             self.stats.captured = self.stats.written = self.stats.dropped = 0
+            self.stats.read_errors = self.stats.repeated = 0
             self.damage = False
             self.log = log
             self.writer = writer
@@ -139,7 +146,7 @@ class _CameraThread:
                 # a camera that stalled near the end is padded with its last frame,
                 # so every file of the take has the same length
                 target = int(((stop_time or time.monotonic()) - self.t0) * self.fps)
-                if target - self.stats.written > self.fps:
+                if target - self.stats.written > MAX_GAP_S * self.fps:
                     self.damage = True
                     target = self.stats.written
                 while self.stats.written < target:
@@ -173,7 +180,10 @@ class _CameraThread:
             if self.is_file:
                 time.sleep(1.0 / self.file_fps)
             if not ok or frame is None:
-                self.damage = True
+                # One missed read is not damage: the next frame fills the gap. Only a
+                # stall longer than MAX_GAP_S (checked when writing) rejects the take.
+                if self.writer is not None:
+                    self.stats.read_errors += 1
                 self.stats.error = "no picture"
                 time.sleep(0.02)
                 continue
@@ -190,12 +200,13 @@ class _CameraThread:
                     except OSError:
                         self.damage = True
                         continue
-                    if t * self.fps - self.stats.written > self.fps:
+                    if t * self.fps - self.stats.written > MAX_GAP_S * self.fps:
                         self.damage = True
                         continue
                     self.stats.captured += 1
                     # constant frame rate on the shared clock: repeat or drop frames
                     target = int(t * self.fps) + 1
+                    self.stats.repeated += max(0, target - self.stats.written - 1)
                     while self.stats.written < target:
                         self.writer.write(frame)
                         self.stats.written += 1
@@ -334,6 +345,7 @@ class MultiCamRecorder:
                 role: {
                     "device": s.device, "width": s.width, "height": s.height,
                     "frames_captured": s.captured, "frames_written": s.written,
+                    "read_errors": s.read_errors, "repeated_frames": s.repeated,
                     "camera_fps": round(s.captured / duration, 1) if duration else None,
                 }
                 for role, s in self.stats().items()

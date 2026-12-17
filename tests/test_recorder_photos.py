@@ -98,3 +98,59 @@ def test_video_encoder_writes_a_playable_h264_file(tmp_path):
     cap = cv2.VideoCapture(str(out))
     assert int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) == 60 and enc.dropped == 0
     cap.release()
+
+
+class _FlakyCamera:
+    """A live camera (not a file) whose reads fail at the given read numbers."""
+
+    def __init__(self, fail_at=()):
+        self.n, self.fail_at = 0, set(fail_at)
+
+    def isOpened(self):  # noqa: N802 - cv2 API
+        return True
+
+    def set(self, *args):
+        return True
+
+    def get(self, *args):
+        return 30.0
+
+    def release(self):
+        pass
+
+    def read(self):
+        self.n += 1
+        time.sleep(1 / 30)
+        if self.n in self.fail_at:
+            return False, None
+        return True, np.zeros((480, 640, 3), np.uint8)
+
+
+def _record_with(monkeypatch, tmp_path, camera, seconds):
+    import backend.media.recorder as recorder
+
+    monkeypatch.setattr(recorder, "open_capture", lambda device: camera)
+    rec = MultiCamRecorder({"front": "0"}, width=640, height=480)
+    try:
+        rec.start(tmp_path, TakeInfo(drill="Savdhan"), fps=30)
+        time.sleep(seconds)
+        return rec.stop()
+    finally:
+        rec.close()
+
+
+def test_a_few_missed_camera_frames_do_not_lose_the_take(monkeypatch, tmp_path):
+    folder = _record_with(monkeypatch, tmp_path, _FlakyCamera(fail_at={30, 31, 55}), seconds=3.0)
+    assert (folder / "front.mp4").exists() and not list(folder.glob("*.part.mp4"))
+    meta = json.loads((folder / "take.json").read_text(encoding="utf-8"))
+    assert meta["finished"] is True
+    assert meta["cameras"]["front"]["read_errors"] == 3  # the gap is recorded, not hidden
+    assert meta["cameras"]["front"]["repeated_frames"] >= 1
+
+
+def test_a_camera_stall_longer_than_a_second_still_rejects_the_take(monkeypatch, tmp_path):
+    import pytest
+
+    stall = set(range(30, 30 + 45))  # ~1.5 s without a picture
+    with pytest.raises(OSError, match="incomplete"):
+        _record_with(monkeypatch, tmp_path, _FlakyCamera(fail_at=stall), seconds=4.0)
