@@ -339,8 +339,9 @@ class LiveWorker(QThread):
                             self.height_cm = measured
                     self.status.emit(text)
                 now = time.monotonic() - start
-                while history and history[0].t < now - (self.ONCE_WINDOW_S if self.position in ONCE else self.WINDOW_S):
-                    history.popleft()
+                cutoff = now - (self.ONCE_WINDOW_S if self.position in ONCE else self.WINDOW_S)
+                if history and min(o.t for o in history) < cutoff:
+                    history = deque(o for o in history if o.t >= cutoff)
                 offline = [view for view, src in sources.items() if not src.online]
                 if offline:
                     offline_set = set(offline)

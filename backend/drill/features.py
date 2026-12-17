@@ -117,7 +117,7 @@ def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM, foot_ratio: float | N
             f["ankle_gap_cm"] = abs(p.xy("left_ankle")[0] - p.xy("right_ankle")[0]) * cm
         if p.has("left_heel", "right_heel"):
             f["heel_gap_cm"] = abs(p.xy("left_heel")[0] - p.xy("right_heel")[0]) * cm
-        elif "ankle_gap_cm" in f:  # a model without heel points: ankles are the next best
+        elif p.schema == "coco17" and "ankle_gap_cm" in f:  # a model without heel points: ankles are the next best
             f["heel_gap_cm"] = f["ankle_gap_cm"]
         if p.has("left_big_toe", "right_big_toe"):
             f["toe_gap_cm"] = abs(p.xy("left_big_toe")[0] - p.xy("right_big_toe")[0]) * cm
@@ -156,7 +156,7 @@ def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM, foot_ratio: float | N
             facing_dir = np.sign(p.xy("nose")[0] - p.xy(s)[0]) if p.has("nose") else 0.0
             if facing_dir:
                 behind = [(p.xy(h)[0] - p.xy(w)[0]) * facing_dir * cm for w in ("left_wrist", "right_wrist")]
-                f["wrists_behind_hip_cm"] = float(np.mean(behind))
+                f["wrists_behind_hip_cm"] = float(min(behind))
 
     # Head turned away from where the body faces, towards the cadet's right (+) or left (-).
     # From the order of the shoulders, so it is right from in front and from behind.

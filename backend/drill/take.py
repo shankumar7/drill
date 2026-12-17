@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+import json
 import cv2
 import numpy as np
 
@@ -21,7 +22,7 @@ from backend.media.audio_sync import align_views
 from backend.pose.estimators import PoseCache, PoseEstimator, poses_for_video
 from backend.pose.skeleton import Pose
 
-VIEW_NAMES = ("front", "side", "back")
+VIEW_NAMES = ("front", "side", "back", "corner")
 
 # Dataset folder name -> position held in that take.
 EXPECTED_POSITION = {
@@ -169,7 +170,12 @@ def load_take(path: str | Path, estimator: PoseEstimator, cache: PoseCache | Non
     videos = {v: path / f"{v}.mp4" for v in VIEW_NAMES if (path / f"{v}.mp4").exists()}
     if not videos:
         raise FileNotFoundError(f"No front/side/back videos in {path}")
-    sync = align_views(videos) if len(videos) > 1 else {v: None for v in videos}
+    metadata = path / "take.json"
+    recorded = json.loads(metadata.read_text(encoding="utf-8")) if metadata.exists() else {}
+    if recorded.get("finished") is False:
+        raise ValueError("Incomplete take")
+    shared = recorded.get("finished") and set(recorded.get("cameras", {})) == set(videos)
+    sync = align_views(videos) if not shared and len(videos) > 1 else {v: None for v in videos}
     aligned = {v: (s is None or s.confidence >= 1.2) for v, s in sync.items()}
     offsets = {v: (s.offset if s is not None and aligned[v] else 0.0) for v, s in sync.items()}
     fps, observations = {}, []

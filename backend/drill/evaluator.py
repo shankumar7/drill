@@ -39,6 +39,7 @@ class RuleResult:
     value: float | None
     view: str | None  # camera the measurement came from
     frames: int = 0
+    quality: float | None = None
 
     @property
     def message(self) -> str:
@@ -99,6 +100,12 @@ class PositionResult:
         if not measurable:
             return 0.0
         return sum(r.score is not None for r in measurable) / len(measurable)
+
+    @property
+    def confidence(self) -> float:
+        """Evidence quality, not an empirical probability of a correct verdict."""
+        seen = [r.quality for r in self.rules if r.quality is not None]
+        return self.coverage * (float(np.mean(seen)) if seen else 1.0)
 
     @property
     def missing_essentials(self) -> list[str]:
@@ -207,13 +214,33 @@ def find_holds(
 # ------------------------------------------------------------------ recognition
 
 
+class _Samples(list):
+    """Values from one physical camera for a single feature and facing."""
+
+
 def _medians(observations: list[Observation], height_cm: float) -> dict[str, dict[Facing, list[float]]]:
     values: dict[str, dict[Facing, list[float]]] = defaultdict(lambda: defaultdict(list))
     foot_ratio = profile_foot_ratio([o.pose for o in observations])  # the cadet's own foot length
+    cameras = defaultdict(list)
     for o in observations:
         view = facing(o.pose)
+        scores = np.clip(o.pose.keypoints[:, 2], 0, 1)
+        quality = float(scores[:17].mean()) if np.isfinite(scores).all() else 0.0
         for name, value in compute(o.pose, height_cm, foot_ratio).items():
-            values[name][view].append(value)
+            weight = quality
+            if name in ("heel_gap_cm", "toe_gap_cm", "feet_angle_deg") and len(scores) == 26:
+                indices = {"heel_gap_cm": [24, 25], "toe_gap_cm": [20, 21], "feet_angle_deg": [20, 21, 24, 25]}
+                weight = min(weight, float(min(scores[indices[name]])))
+            cameras[name, view, o.view].append((value, weight))
+    for (name, view, camera), pairs in cameras.items():
+        if len(pairs) < MIN_FRAMES_PER_RULE:
+            continue
+        quality = float(np.mean([q for _, q in pairs]))
+        if quality > getattr(values[name].get(view), "quality", 0):
+            samples = _Samples(v for v, _ in pairs)
+            samples.quality = quality
+            samples.weights = [w for _, w in pairs]
+            values[name][view] = samples
     return values
 
 
@@ -259,15 +286,21 @@ def evaluate_hold(
             results.append(RuleResult(rule, "not_measurable", None, None, None))
             continue
         by_view = values.get(rule.feature, {})
-        chosen = next((v for v in rule.views if len(by_view.get(v, [])) >= MIN_FRAMES_PER_RULE), None)
+        chosen = max((v for v in rule.views if len(by_view.get(v, [])) >= MIN_FRAMES_PER_RULE),
+                     key=lambda v: getattr(by_view[v], "quality", 1), default=None)
         if chosen is None:
             results.append(RuleResult(rule, "not_evaluable", None, None, None))
             continue
         samples = by_view[chosen]
-        value = float(np.median(samples))
+        if hasattr(samples, "weights") and max(samples.weights) != min(samples.weights):
+            order = np.argsort(samples)
+            cumulative = np.cumsum(np.array(samples.weights)[order])
+            value = float(samples[order[np.searchsorted(cumulative, cumulative[-1] / 2)]])
+        else:
+            value = float(np.median(samples))
         score = rule.score(value)
         status = rule.status(value)
-        results.append(RuleResult(rule, status, round(score, 1), value, chosen.value, len(samples)))
+        results.append(RuleResult(rule, status, round(score, 1), value, chosen.value, len(samples), getattr(samples, "quality", None)))
     return PositionResult(position, hold, recognise(values), results)
 
 

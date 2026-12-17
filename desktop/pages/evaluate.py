@@ -249,6 +249,7 @@ class EvaluatePage(QWidget):
         if best.verdict == "INCOMPLETE":
             missing = ", ".join(tr(r.rule.title) for r in best.rules if r.rule.id in best.missing_essentials)
             detail += tr('. Only {0:.0%} of the checks could be judged', best.coverage) + (tr('; no camera saw: {0}', missing) if missing else "")
+        detail += tr(" · Evidence quality {0:.0%}", best.confidence)
         self.badge.set_result(best.title, best.score, best.verdict, detail)
         self.rules.set_rules(rule_rows(best))
         self._set_result_actions(True)
