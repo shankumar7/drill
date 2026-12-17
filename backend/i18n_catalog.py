@@ -613,3 +613,9 @@ CATALOG["PDF not saved. Check disk space or choose another folder."] = (
     "PDF save nahin hui. Khaali jagah jaanchein ya doosra folder chunein.")
 CATALOG["Last result"] = ("पिछला परिणाम", "Pichhla natija")
 CATALOG["Press Connect cameras to check the picture."] = ("तस्वीर जाँचने के लिए कैमरे जोड़ें दबाएँ।", "Tasveer dekhne ke liye camera jodein dabayein.")
+CATALOG["Lock camera focus (autofocus off)"] = ("कैमरे का फ़ोकस स्थिर करें (ऑटोफ़ोकस बंद)", "Camera ka focus lock karein (autofocus band)")
+CATALOG["Focus"] = ("फ़ोकस", "Focus")
+CATALOG["Camera focus"] = ("कैमरा फ़ोकस", "Camera focus")
+CATALOG["Autofocus refocuses when the cadet moves, blurring the feet for a moment. With focus locked, 0 is the far end, right for a cadet 3–5 m away; raise it in steps of 5 if the cadet looks blurry. Changes apply the next time the cameras start. Calibrate after changing it."] = (
+    "कैडेट के हिलने पर ऑटोफ़ोकस दोबारा फ़ोकस करता है, जिससे पैर कुछ पल धुंधले हो जाते हैं। फ़ोकस स्थिर होने पर 0 दूर का सिरा है, जो 3–5 मी दूर खड़े कैडेट के लिए सही है; कैडेट धुंधला दिखे तो इसे 5-5 करके बढ़ाएँ। बदलाव अगली बार कैमरे शुरू होने पर लागू होते हैं। बदलने के बाद दोबारा कैलिब्रेट करें।",
+    "Cadet ke hilne par autofocus dobara focus karta hai, jisse pair kuch pal dhundhle ho jaate hain. Focus lock hone par 0 door ka sira hai, jo 3–5 m door khade cadet ke liye sahi hai; cadet dhundhla dikhe to ise 5-5 karke badhayein. Badlav agli baar camera shuru hone par lagu hote hain. Badalne ke baad dobara calibrate karein.")

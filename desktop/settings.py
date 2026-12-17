@@ -56,6 +56,8 @@ class Settings:
     live_detect_every: int = 4  # live: run the person detector every N frames (1 = every frame)
     pass_mark: float = 80.0  # overall score needed for PASS (every check must also pass)
     rtm_mode: str = "balanced"  # RTMPose size: lightweight | balanced | performance
+    lock_focus: bool = True  # cameras: autofocus off, fixed focus (see backend.media.cameras)
+    focus_value: int = 0  # 0-255, 0 = far; raise it if the cadet looks blurry
     require_all_photos: bool = False  # Register cadet: refuse to save without all four photos
     # Coaching: drill cues always; a local AI model (Ollama) phrases them when available.
     coach_ai: bool = True
@@ -124,6 +126,9 @@ class Settings:
         from backend.drill import evaluator
 
         evaluator.PASS_MARK = float(self.pass_mark)
+        from backend.media.cameras import set_focus
+
+        set_focus(self.lock_focus, self.focus_value)
 
     def estimator_kwargs(self) -> dict:
         kwargs: dict = {"weights": self.yolo_weights}

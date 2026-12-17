@@ -35,11 +35,38 @@ def request_capture_size(cap: cv2.VideoCapture) -> None:
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAPTURE_SIZE[1])
 
 
+# Fixed focus. Autofocus hunting (the MX Brio refocuses when a cadet moves or the light
+# changes) blurs the feet for a moment and shifts the picture slightly, so live
+# measurements and the floor calibration are taken with the focus locked.
+# Logitech cameras take 0-255 in steps of 5; 0 is the far end, which suits a cadet
+# 3-5 m away. Settings -> Cameras can change it (Settings.apply calls set_focus).
+FOCUS = {"lock": True, "value": 0}
+
+
+def set_focus(lock: bool, value: int) -> None:
+    FOCUS["lock"] = bool(lock)
+    FOCUS["value"] = int(min(max(value, 0), 255)) // 5 * 5
+
+
+def lock_focus(cap: cv2.VideoCapture) -> bool:
+    """Switch autofocus off and set the fixed focus. False if the camera ignores it."""
+    if not FOCUS["lock"]:
+        cap.set(cv2.CAP_PROP_AUTOFOCUS, 1)
+        return True
+    off = cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)
+    focused = cap.set(cv2.CAP_PROP_FOCUS, FOCUS["value"])
+    return bool(off and focused)
+
+
 def open_capture(device: int | str) -> cv2.VideoCapture:
     if isinstance(device, int):
         cap = cv2.VideoCapture(device, cv2.CAP_DSHOW)  # Windows DirectShow: fast start, no MSMF delay
         if cap.isOpened():
             request_capture_size(cap)
+            if not lock_focus(cap):
+                import logging
+
+                logging.getLogger("drilleval").info("Camera %s did not accept a fixed focus", device)
             return cap
     return cv2.VideoCapture(device)
 
