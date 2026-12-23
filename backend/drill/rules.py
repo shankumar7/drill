@@ -148,7 +148,7 @@ P = (Facing.PROFILE,)
 
 HEELS_TOGETHER = Rule(
     "heels_together", "Heels together", "donon erhian mili hui", "LO 1.1.1 para 17",
-    "heel_gap_cm", high=18, tolerance=10, unit="cm", views=FB,
+    "heel_gap_cm", high=14, tolerance=8, unit="cm", views=FB,
 )  # fmt: skip
 FEET_30 = Rule(
     "feet_30_degrees", "Feet at 30°", "panjon ka angle 30 degree", "LO 1.1.1 para 17",
@@ -191,9 +191,9 @@ NOT_MEASURABLE = (
 
 VISHRAM_FEET = (
     Rule("heel_gap_12in", "Heels 12 inches apart", "erhi to erhi 12 inch", "LO 1.1.1 para 21",
-         "heel_gap_cm", low=24, high=38, tolerance=10, unit="cm", views=FB),
+         "heel_gap_cm", low=24, high=38, tolerance=10, unit="cm", views=FB, detail=0.8),
     Rule("toe_gap_18in", "Toes 18 inches apart", "panja to panja 18 inch", "LO 1.1.1 para 21",
-         "toe_gap_cm", low=38, high=54, tolerance=12, unit="cm", views=F, detail=1),
+         "toe_gap_cm", low=38, high=54, tolerance=12, unit="cm", views=F, detail=2),
 )  # fmt: skip
 HANDS_BEHIND = Rule(
     "hands_behind_back", "Both hands behind the back", "donon hath pichhe, bayen hath niche dahina upar",
@@ -222,7 +222,7 @@ ESSENTIAL: dict[str, tuple[tuple[str, ...], ...]] = {
     "dayne_mudh": (("turn_right",), ("heels_together", "feet_together_side")),
     "bayne_mudh": (("turn_left",), ("heels_together", "feet_together_side")),
     "piche_mudh": (("turn_about",), ("heels_together", "feet_together_side")),
-    "tham": (("halt_from_march",), ("heels_together",)),
+    "tham": (("halt_from_march",), ("heels_together", "feet_together_side")),
     "tej_chaal": (("paces",), ("arm_swing_forward",)),
     "dhire_chaal": (("paces",), ("arms_still_slow_march",)),
 }
@@ -244,13 +244,13 @@ RULES: dict[Position, tuple[Rule, ...]] = {
     Position.SALUTE: (
         Rule("salute_right_hand", "Salute with the right hand, left arm down", "standard practice",
              "standard practice (confirm with instructor)", "left_wrist_above_shoulder_cm",
-             high=-20, tolerance=15, unit="cm", views=(Facing.FRONT, Facing.BACK, Facing.PROFILE)),
+             high=-20, tolerance=15, unit="cm", views=FB),  # side on, the pose model mixes up the arms
         Rule("salute_upper_arm_level", "Right upper arm level with the shoulder", "standard practice",
              "standard practice (confirm with instructor)", "right_upper_arm_elevation_deg",
              low=80, high=145, tolerance=20, unit="°", views=FB),
         Rule("salute_hand_at_eyebrow", "Hand at the right eyebrow", "standard practice",
              "standard practice (confirm with instructor)", "right_wrist_to_eye_cm",
-             high=30, tolerance=12, unit="cm", views=(Facing.FRONT, Facing.BACK, Facing.PROFILE)),
+             high=30, tolerance=12, unit="cm", views=FB),
         Rule("salute_forearm_angle", "Forearm angled up to the head", "standard practice",
              "standard practice (confirm with instructor)", "right_elbow_angle",
              low=35, high=80, tolerance=20, unit="°", views=FB, detail=1),
@@ -293,5 +293,5 @@ RULES[Position.ABOUT_TURN] = (_turn("turn_about", "Turned right round (180°)", 
 RULES[Position.THAM] = (
     Rule("halt_from_march", "Halted from the march", "tham", _STANDARD, "march_s", low=0.5, tolerance=0.3, unit="s"),
     Rule("halt_steady", "Stayed still after the halt", "tham", _STANDARD, "still_s", low=1.0, tolerance=0.8, unit="s"),
-    *_FINISH,
+    FEET_TOGETHER_SIDE, *_FINISH,
 )  # fmt: skip

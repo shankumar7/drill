@@ -18,7 +18,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from backend.drill.take import _dedupe, _match_cost
+from backend.drill.take import _dedupe, _iou, _match_cost, cut_off
+from backend.drill.features import Facing, facing
 from backend.identity import body
 from backend.identity.face import FaceEngine
 from backend.identity.gesture import HandSignal
@@ -38,6 +39,7 @@ BACKED_S = 2.0
 BODY_MARGIN = 0.10  # best body match must beat the runner-up by this when several people are in view
 REACQUIRE_GAP_S = 1.0  # out of view longer than this: identify again instead of following by position
 VERIFY_S = 0.6
+BODY_DOUBTS = 3  # a raised knee or a stamp distorts the body for a moment; only a lasting mismatch counts
 SEARCH_EVERY_S = 0.15
 ENROL_SAMPLES = 10
 FLOOR_MATCH_CM = 70.0  # a person this close to where he stands is him (calibration + foot-point error)
@@ -54,6 +56,7 @@ class _View:
     last_t: float = -1e9
     verified_t: float = -1e9
     next_search: float = -1e9
+    doubts: int = 0  # body checks failed in a row while following him by position
     mode: str = "searching"  # searching | face | body | position
     face_t: float = -1e9  # last time the face confirmed him here
     learned_t: float = -1e9
@@ -207,7 +210,10 @@ class TargetLock:
         if found is None:
             return None, None
         emb = found[0]
-        return float(max(float(np.dot(emb, g)) for g in self.face_gallery)), emb
+        sim = float(max(float(np.dot(emb, g)) for g in self.face_gallery))
+        if sim < FACE_ACCEPT and facing(pose) != Facing.FRONT:
+            return None, None  # half a face, side on, hardly matches even the same man: no evidence either way
+        return sim, emb
 
     def _body_sim(self, sig: dict, view: str) -> float | None:
         # this camera's own samples if it has any; otherwise others, ignoring view-dependent widths
@@ -238,7 +244,7 @@ class TargetLock:
         with self._mutex:
             st = self._state(view)
             st.shape = image.shape
-            cands = _dedupe(poses)
+            cands = [p for p in _dedupe(poses) if not cut_off(p, image.shape[1])]
             if st.last_bbox is not None and t - st.last_t >= REACQUIRE_GAP_S:
                 st.last_bbox, st.mode = None, "searching"
                 st.anchor_t, st.fix = -1e9, None
@@ -280,12 +286,13 @@ class TargetLock:
                 if t - st.verified_t >= VERIFY_S:
                     verdict = self._verify(view, image, tracked, st, t)
                     if verdict is False:
-                        tracked, st.last_bbox, st.mode = None, None, "searching"
+                        tracked, st.last_bbox, st.mode, st.doubts = None, None, "searching", 0
                         st.anchor_t, st.fix = -1e9, None
                 if tracked is not None:
                     st.last_bbox, st.last_t = tracked.bbox.copy(), t
                     sure = t - st.face_t < LEARN_AFTER_FACE_S or self._backed(view, t)
-                    if len(cands) == 1 and sure and t - st.learned_t > 0.5:
+                    alone = all(c is tracked or _iou(c.bbox, tracked.bbox) == 0 for c in cands)
+                    if alone and sure and t - st.learned_t > 0.5:
                         st.learned_t = t
                         self._learn(view, None, body.signature(tracked))
                     if st.mode == "floor":
@@ -306,14 +313,15 @@ class TargetLock:
         if sim is not None:
             if sim < FACE_KEEP:
                 return False
-            st.verified_t, st.mode = t, "face"
+            st.verified_t, st.mode, st.doubts = t, "face", 0
             if sim >= FACE_ACCEPT:
                 st.face_t = st.anchor_t = t
             if sim >= FACE_ADD:
                 self._learn(view, emb, sig)
             return True
         bsim = self._body_sim(sig, view)
-        if bsim is not None and bsim < BODY_KEEP:
+        st.doubts = st.doubts + 1 if bsim is not None and bsim < BODY_KEEP else 0
+        if st.doubts >= BODY_DOUBTS:
             return False
         st.verified_t = t - VERIFY_S * 0.5  # no face: check again soon, but do not stall
         return None

@@ -101,9 +101,14 @@ def _dedupe(poses: list[Pose]) -> list[Pose]:
     return kept
 
 
+MAX_SIZE_CHANGE = 1.6
+
+
 def _match_cost(box: np.ndarray, pose: Pose) -> float:
     """0 = same place; 1 or more = not the same person."""
-    height = max(box[3] - box[1], 1.0)
+    height, his = max(box[3] - box[1], 1.0), max(pose.bbox[3] - pose.bbox[1], 1.0)
+    if max(height, his) > MAX_SIZE_CHANGE * min(height, his):
+        return 1.0  # walking past someone sitting or further away: same spot in the picture, another person
     centre_shift = np.linalg.norm(_centre(box) - _centre(pose.bbox)) / height
     return min(1.0 - _iou(box, pose.bbox), centre_shift / 0.25)
 
@@ -124,11 +129,36 @@ def follow_subject(poses: list[Pose], last_bbox: np.ndarray | None) -> Pose | No
 
 
 MIN_PERSON_SCORE = 0.45  # below this the model sees people in tree trunks and railings
+BESIDE_FRAMES = 90  # ~2-3 s
 TRACK_LOST_FRAMES = 30  # ~1 s: someone standing where the cadet was a while ago is not the cadet
 
 
-def main_subject(frames: dict[int, list[Pose]]) -> dict[int, Pose]:
-    """Follow every person with IoU tracking and return the dominant one per frame."""
+def cut_off(pose: Pose, width: int) -> bool:
+    """Only a thin strip of this person is still in the picture. He cannot be judged, and as a cadet
+    walks out his strip shrinks onto whoever stands at the edge, who would then be taken for him."""
+    x0, y0, x1, y1 = pose.bbox
+    return bool((x0 <= 2 or x1 >= width - 2) and min(x1, width) - max(x0, 0) < 0.25 * (y1 - y0))
+
+
+def _beside_subject(track: dict[int, Pose], subject: dict[int, Pose], frames: dict[int, list[Pose]]) -> bool:
+    """Was this person already in the picture next to the subject, just before the track begins?
+    Then he is a bystander, not the subject coming back, however faintly he was seen."""
+    start = min(track)
+    seen = 0
+    for index in range(start - BESIDE_FRAMES, start):
+        him = subject.get(index)
+        if him is None:
+            continue
+        others = [p for p in frames.get(index, []) if _match_cost(him.bbox, p) >= 1.0 or not _same_joints(p, him)]
+        seen += any(_match_cost(track[start].bbox, p) < 1.0 for p in others)
+    return seen >= 3
+
+
+def main_subject(frames: dict[int, list[Pose]], width: int = 0) -> dict[int, Pose]:
+    """Follow every person with IoU tracking and return the dominant one per frame.
+    ``width`` of the pictures, if known: people cut off at their edge are ignored."""
+    if width:
+        frames = {i: [p for p in ps if not cut_off(p, width)] for i, ps in frames.items()}
     tracks: list[dict[int, Pose]] = []
     last: list[np.ndarray] = []
     seen: list[int] = []
@@ -166,7 +196,7 @@ def main_subject(frames: dict[int, list[Pose]]) -> dict[int, Pose]:
     for tr in sorted(tracks, key=lambda tr: len(tr) * size(tr), reverse=True):  # the cadet before a smaller passer-by
         if tr is subject or size(tr) < 0.6 * main_size:
             continue
-        if len(tr.keys() & subject.keys()) <= 3:
+        if len(tr.keys() & subject.keys()) <= 3 and not _beside_subject(tr, subject, frames):
             for index, pose in tr.items():
                 subject.setdefault(index, pose)
     return subject
@@ -185,15 +215,16 @@ def load_take(path: str | Path, estimator: PoseEstimator, cache: PoseCache | Non
     sync = align_views(videos) if not shared and len(videos) > 1 else {v: None for v in videos}
     aligned = {v: (s is None or s.confidence >= 1.2) for v, s in sync.items()}
     offsets = {v: (s.offset if s is not None and aligned[v] else 0.0) for v, s in sync.items()}
-    fps, observations = {}, []
+    fps, widths, observations = {}, {}, []
     for view, video in videos.items():
         cap = cv2.VideoCapture(str(video))
         fps[view] = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        widths[view] = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         cap.release()
 
     def run_view(view: str) -> dict:
         report = (lambda i, n, v=view: progress(v, i, n)) if progress else None
-        return main_subject(poses_for_video(videos[view], estimator, cache, progress=report))
+        return main_subject(poses_for_video(videos[view], estimator, cache, progress=report), widths[view])
 
     # The camera views are independent: decode and estimate them at the same time.
     with ThreadPoolExecutor(max_workers=len(videos), thread_name_prefix="pose-view") as pool:

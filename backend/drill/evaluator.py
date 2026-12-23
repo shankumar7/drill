@@ -70,6 +70,8 @@ MIN_COVERAGE = 0.5
 MIN_COVERAGE_TURN = 0.3
 HEAD_TURNED_CM = 5.0
 HEAD_FRONT_CM = 2.5
+# Ankles in correct drills: Savdhan 12-16 cm apart, Vishram 23-41 cm (five men).
+VISHRAM_ANKLES_CM = 19.5
 
 
 def compatible(commanded: Position | None, detected: Position | None) -> bool:
@@ -148,7 +150,15 @@ class PositionResult:
 # --------------------------------------------------------------------------- holds
 
 
-def _motion(a: Pose, b: Pose) -> float:
+def _shift(a: Pose, b: Pose) -> np.ndarray | None:
+    """The movement in pixels that the whole body shares (its median joint)."""
+    if a.schema != b.schema:
+        return None
+    ok = (a.keypoints[:, 2] > 0.4) & (b.keypoints[:, 2] > 0.4)
+    return np.median(a.keypoints[ok, :2] - b.keypoints[ok, :2], axis=0) if ok.sum() >= 5 else None
+
+
+def _motion(a: Pose, b: Pose, shift: np.ndarray | None = None) -> float:
     """Keypoint movement between two poses, as a fraction of body height.
 
     The 85th percentile, not the median: a few joints are enough. One arm can still
@@ -162,6 +172,8 @@ def _motion(a: Pose, b: Pose) -> float:
         return float("inf")
     # Linear percentile on at most 26 distances, without NumPy's general quantile dispatcher.
     delta = a.keypoints[ok, :2] - b.keypoints[ok, :2]
+    if shift is not None:
+        delta = delta - shift
     distances = np.sort(np.hypot(delta[:, 0], delta[:, 1]))
     rank = .85 * (len(distances) - 1)
     i = int(rank)
@@ -220,7 +232,8 @@ def find_holds(
     fractions per second; breathing and sway are ~0.01-0.04. Time is split into
     ``bin_s`` bins; a bin is still when the median movement over all cameras
     seeing the cadet is below ``still_per_s``. One noisy camera cannot break a
-    hold that the others see clearly.
+    hold that the others see clearly. A shift of the whole body that does not
+    lead anywhere within a second is the camera shaking, and is left out.
     """
     by_view: dict[str, list[Observation]] = defaultdict(list)
     for o in sorted(observations, key=lambda o: o.t):
@@ -234,6 +247,14 @@ def find_holds(
             if j >= len(obs) or obs[j].t - a.t > 2 * span_s:
                 continue
             rate = _motion(smoothed[i], smoothed[j]) / (obs[j].t - a.t)
+            if still_per_s < rate < 5 * still_per_s:
+                first = int(np.searchsorted(times, a.t + span_s / 2 - 0.5))
+                last = int(np.searchsorted(times, a.t + span_s / 2 + 0.5, side="right")) - 1
+                drift = _shift(smoothed[first], smoothed[last])
+                lasted = max(times[last] - times[first], 0.5)
+                if drift is not None and np.hypot(*drift) / lasted / a.pose.height_px <= still_per_s / 2:
+                    shake = _shift(smoothed[i], smoothed[j])
+                    rate = _motion(smoothed[i], smoothed[j], shake) / (obs[j].t - a.t)
             for k in range(int(a.t / bin_s), int(obs[j].t / bin_s) + 1):
                 bins[k].append(rate)
     if not bins:
@@ -307,7 +328,7 @@ def recognise(values) -> Position | None:
     behind = _median_any(values, "wrists_behind_hip_cm")
     gap = _median_any(values, "ankle_gap_cm")
     if gap is not None:
-        return Position.VISHRAM if gap > 22 else Position.SAVDHAN
+        return Position.VISHRAM if gap > VISHRAM_ANKLES_CM else Position.SAVDHAN
     # From the side alone, hands clearly behind mean Vishram; hands not seen behind prove nothing.
     return Position.VISHRAM if behind is not None and behind >= 7 else None
 

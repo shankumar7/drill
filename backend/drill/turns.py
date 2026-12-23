@@ -28,6 +28,9 @@ MIN_FINAL_HOLD_S = 1.5
 # but once both feet are together it is over
 FEET_TOGETHER_CM = 16.0
 MIN_HEADING_S = 0.3
+# cadets go from one turn into the next with only a short stop
+MIN_TURN_HOLD_S = 0.4
+LATE_START_S = 0.5
 
 
 def heading(p: Pose) -> int | None:
@@ -86,11 +89,14 @@ def turned(observations: list[Observation], last: Hold) -> tuple[int | None, int
     by_view: dict[str, list[Observation]] = defaultdict(list)
     for o in observations:
         by_view[o.view].append(o)
+    first = {view: h[0] for view, obs in by_view.items() if (h := _headings(obs))}
+    began = min((h[0] for h in first.values()), default=0.0)
     angles = {}
-    for view, obs in by_view.items():
-        after = _common_heading([o for o in obs if last.start <= o.t <= last.end])
-        before = next(iter(_headings(obs)), None)
-        if after is not None and before is not None:
+    for view, before in first.items():
+        if before[0] - began > LATE_START_S:
+            continue  # by the time this camera could tell his heading he may already have turned
+        after = _common_heading([o for o in by_view[view] if last.start <= o.t <= last.end])
+        if after is not None:
             angles[view] = _wrap(after - before[2])
     if not angles:
         return None, 0, None
@@ -119,7 +125,7 @@ def _result(position: Position, hold: Hold, height_cm: float, first_checks: list
 
 
 def evaluate_turn(observations: list[Observation], position: Position, height_cm: float = DEFAULT_HEIGHT_CM) -> list[PositionResult]:
-    holds = find_holds(observations)
+    holds = find_holds(observations, MIN_TURN_HOLD_S)
     if not holds:
         return []
     last = holds[-1]

@@ -138,6 +138,18 @@ This section replaces the older text above where they differ. Changed after a co
 - **Tham**: at least 3 paces seen by one camera, so the two steps of an about turn are not a march.
 - **Recorded takes**: weak detections (tree trunks, railings) are ignored and a passer-by no longer replaces the cadet.
 
+### Several cadets · 23 December 2026
+
+Checked against videos of seven cadets and three soldiers. The limits were adjusted on cadets 1 and 2 only.
+
+- **Heels**: together up to 14 cm (was 18); correct cadets measured 6–10 cm. In Vishram the target stays 24–38 cm, but 16 cm or more is advice: correct cadets measured 17–36 cm.
+- **Toe gap in Vishram** fails only when more than two tolerances out.
+- **Salutes** are judged from the front or back only: side on, the pose model mixes up the arms.
+- **Tham** also accepts feet together as seen side on.
+- **Turns**: a stop of 0.4 s is enough once the feet are together. A camera that could first tell his heading late does not count against one that saw the whole turn.
+- **Shaking camera**: a back-and-forth shift of the whole body is left out when deciding whether he stands still. A steady drift still counts as moving.
+- **The right person**: a much smaller or larger person in the same spot is never taken for the cadet, someone already standing beside him cannot become him, and a thin strip of a person at the picture's edge is ignored. Live, one distorted moment (a raised knee, a side-on face) no longer drops the lock.
+
 ## Evidence handling · 17 December 2026
 
 No numerical target or tolerance changed. Minimum support stays at four frames, now from a single physical camera and facing. Previously all cameras with that facing were pooled and the first allowed facing won. Now the strongest eligible view supplies a confidence-weighted median. Evidence quality combines coverage and available pose confidence. It is not a calibrated likelihood of passing.
