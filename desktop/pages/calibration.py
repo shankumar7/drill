@@ -62,6 +62,7 @@ class CalibrationPage(QWidget):
         super().__init__()
         self.settings = settings
         self.image: np.ndarray | None = None
+        self.image_role = ""  # the camera this picture came from: the marks belong to it alone
         self.orientation = {"rotation": 0, "mirror": False}  # applied to the picture being clicked
         self.points: list[tuple[float, float]] = []
         root = QVBoxLayout(self)
@@ -81,6 +82,7 @@ class CalibrationPage(QWidget):
         self.camera = QComboBox()
         self.camera.addItems(list(ROLES))
         self.camera.setEditable(True)
+        self.camera.currentTextChanged.connect(self._role_changed)
         self.width = QDoubleSpinBox()
         self.width.setRange(50, 5000)
         self.width.setValue(200)
@@ -123,8 +125,15 @@ class CalibrationPage(QWidget):
         names = sorted(p.stem for p in calibration_dir().glob("*.yaml"))
         self.saved.setText(tr('Calibrated cameras: ') + (", ".join(names) if names else tr('none yet')) + f"   ({calibration_dir()})")
 
+    def _role_changed(self, text: str) -> None:
+        """Another camera was chosen: the picture and marks on screen are not from it."""
+        if self.image is not None and text.strip() != self.image_role:
+            self.image, self.points, self.tile.image_size = None, [], None
+            self._update()
+
     def set_image(self, image: np.ndarray) -> None:
         self.image = image
+        self.image_role = self.camera.currentText().strip()
         self.points = []
         self.tile.image_size = (image.shape[1], image.shape[0])
         self._update()
@@ -198,7 +207,7 @@ class CalibrationPage(QWidget):
 
     def _save(self) -> None:
         try:
-            role = self.camera.currentText().strip()
+            role = self.image_role
             cal = calibrate_rectangle(role, self.points, self.width.value(), self.depth.value())
             cal.mapper.width = int(self.image.shape[1])
             cal.mapper.height = int(self.image.shape[0])
@@ -207,7 +216,11 @@ class CalibrationPage(QWidget):
         except ValueError as exc:
             QMessageBox.warning(self, tr('Calibration'), str(exc))
             return
-        cal.save(calibration_dir())
+        try:
+            cal.save(calibration_dir())
+        except OSError as exc:
+            QMessageBox.warning(self, tr('Calibration'), tr('The calibration could not be saved; the earlier one, if any, is unchanged:\n{0}', exc))
+            return
         self.status.setText(
             tr('Saved {0}. Four marks fit the mapping exactly, so check it: stand on a known spot and check that live mode keeps the same person locked in both cameras and shows a sensible height.', cal.camera)
         )

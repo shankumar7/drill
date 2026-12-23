@@ -52,10 +52,10 @@ def heading(p: Pose) -> int | None:
     across = (p.xy("left_shoulder")[0] - p.xy("right_shoulder")[0]) / torso
     if abs(across) > 0.45:
         return 0 if across > 0 else 180
-    if abs(across) > 0.3 or p.conf("nose") < 0.5:
+    if p.conf("nose") < 0.5:
         return None
     nose = (p.xy("nose")[0] - shoulders[0]) / torso
-    if abs(nose) < 0.1:
+    if abs(nose) < (0.2 if abs(across) > 0.3 else 0.1):  # not quite side on: the nose must point clearly that way
         return None
     return 90 if nose < 0 else 270  # his own right is picture-left when he faces the camera
 
@@ -268,10 +268,8 @@ def marched_s(observations: list[Observation]) -> float:
         paces = paces_seen(obs)
         if paces >= 3:
             best = max(best, stepping_s(obs))
-        # crossing the picture side on, where stepping_s cannot tell the feet apart
-        side_on = paces_seen([o for o in obs if facing(o.pose) == Facing.PROFILE])
-        if side_on >= 5:
-            best = max(best, side_on * 0.5)
+        if paces >= 5:  # crossing the picture side on, where stepping_s cannot tell the feet apart
+            best = max(best, paces * 0.5)
     return best
 
 

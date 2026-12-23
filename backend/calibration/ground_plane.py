@@ -52,15 +52,22 @@ class GroundPlaneMapper:
             raise RuntimeError("Cannot save an empty homography.")
         file_path = Path(path)
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        with file_path.open("w", encoding="utf-8") as handle:
-            data = {
-                "homography": self.homography.tolist(),
-                "width": self.width,
-                "height": self.height,
-                "rotation": self.rotation,
-                "mirror": self.mirror,
-            }
-            yaml.safe_dump(data, handle)
+        data = {
+            "homography": self.homography.tolist(),
+            "width": self.width,
+            "height": self.height,
+            "rotation": self.rotation,
+            "mirror": self.mirror,
+        }
+        # written beside it and then swapped in: a failed save must leave the working file as it was
+        part = file_path.with_name(file_path.name + ".part")
+        try:
+            with part.open("w", encoding="utf-8") as handle:
+                yaml.safe_dump(data, handle)
+            part.replace(file_path)
+        except BaseException:
+            part.unlink(missing_ok=True)
+            raise
 
     def matches_geometry(self, shape: tuple[int, ...]) -> bool:
         """False when a picture is not the size that was calibrated (unknown for old files)."""

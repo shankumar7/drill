@@ -48,6 +48,8 @@ class EvaluatePage(QWidget):
         self.result: PositionResult | None = None
         self.live: LiveWorker | None = None
         self.phone: PhoneBridge | None = None  # the phone app's server, while switched on
+        self.result_fresh = False
+        self.result_from_phone = False
         self.phone_view: str | None = None  # "front" or "side" while the phone is the camera
         self.coaching = None
         self.coach_worker: CoachWorker | None = None
@@ -240,6 +242,7 @@ class EvaluatePage(QWidget):
         return tr('{0}: evaluating live', title)
 
     def _show_result(self, best: PositionResult | None) -> None:
+        self.result_fresh = best is not None  # False: what is shown was judged earlier, he is not being judged now
         if best is None:  # nothing to judge yet: keep the last result, if there is one, so it can be saved
             if self.result is not None and self.live is not None:
                 self.badge.verdict.setText(tr("Last result") + " · " + tr(self.result.verdict))
@@ -250,6 +253,7 @@ class EvaluatePage(QWidget):
         # whose result this is, and what the cameras showed: the page may move on before it is exported
         self.result_cadet = getattr(self, "_live_cadet", self.cadet_box.currentData())
         self.result_frames = dict(self.last_frames)
+        self.result_from_phone = self.phone_view is not None
         commanded = self._position()
         detected = best.detected
         note = ""
@@ -448,26 +452,28 @@ class EvaluatePage(QWidget):
 
     # --------------------------------------------------------------- results
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
+        """True once it is in the record."""
         if self.result is None:
-            return
+            return False
         cid = self.cadet_box.currentData()
         if cid is None:
             QMessageBox.information(self, tr('Choose a cadet'), tr('Select the cadet this result belongs to.'))
-            return
+            return False
         if cid != getattr(self, "_live_cadet", cid):
             QMessageBox.information(self, tr('Choose a cadet'),
                                     tr('Choose the cadet before starting live, so the lock and height used for scoring are theirs.'))
-            return
+            return False
         coaching = self.coaching.as_text() if self.coaching is not None else None
         try:
             session = self.store.start_session("live", instructor=self.settings.instructor or None)
             self.store.save_result(session, cid, self.result, coaching=coaching)
         except sqlite3.Error as exc:  # e.g. the cadet was deleted meanwhile, or the disk is full
             QMessageBox.warning(self, tr('Not saved'), tr('The result could not be saved:\n{0}', exc))
-            return
+            return False
         self.progress_label.setText(tr("Saved to {0}'s record.", self.cadet_box.currentText()))
         self.saved.emit()
+        return True
 
     def _export_pdf(self) -> None:
         if self.result is None:

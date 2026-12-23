@@ -85,14 +85,14 @@ def head_and_feet(pose: Pose, shape: tuple[int, ...]) -> tuple[np.ndarray, np.nd
     height, width = shape[:2]
     for names in (("left_heel", "right_heel"), ("left_ankle", "right_ankle")):
         if pose.has(*names, min_conf=MIN_CONF):
-            if not all(0 <= pose.xy(n)[0] < width for n in names):
-                return None  # a foot is cut off at the side: its position is a guess
+            if not all(0 <= pose.xy(n)[0] < width and pose.xy(n)[1] <= height - 3 for n in names):
+                return None  # a foot is cut off by the picture edge: its position is a guess
             foot = pose.mid(*names)
             break
     else:
         return None
     head = pose.xy("head")
-    if head[1] < 3 or foot[1] > height - 3 or not 0 <= head[0] < width:
+    if head[1] < 3 or not 0 <= head[0] < width:
         return None  # cut off by the picture edge
     return head, foot
 

@@ -43,6 +43,7 @@ class PhoneBridge(QObject):
         self.command.connect(self._run)
         self.server = PhoneServer(self.hub) if port is None else PhoneServer(self.hub, port=port)
         self._started = 0.0
+        self._saved = None  # the last result filed from the phone: a second tap must not file it twice
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.publish)
         self.timer.start(200)
@@ -93,11 +94,19 @@ class PhoneBridge(QObject):
         self.hub.set_catalogue(drills, cadets, self.labels())
         state = {"live": live, "drill": page._position().value, "status": page.progress_label.text(), "message": self.message,
                  "verdict": "", "verdict_key": "", "score": None, "detail": page.badge.detail.text(), "corrections": ""}
-        result = page.result
+        result = self._result()
         if result is not None:
             state.update(verdict=tr(result.verdict), verdict_key=result.verdict, score=None if result.score is None else round(result.score),
                          corrections=page.coaching.as_text() if page.coaching is not None else "")
+            if not page.result_fresh:  # he is not in view: no score and no colour, so it cannot be taken for a new one
+                state.update(verdict=tr("Last result") + " · " + tr(result.verdict), verdict_key="", score=None)
+        elif page.result is not None:
+            state["detail"] = ""  # it describes a result of the PC cameras
         self.hub.set_state(state)
+
+    def _result(self):
+        """The result on the page, if the phone was the camera. One from the PC cameras is not the phone's business."""
+        return self.page.result if self.page.result is not None and self.page.result_from_phone else None
 
     def _run(self, command: dict) -> None:
         page = self.page
@@ -110,29 +119,41 @@ class PhoneBridge(QObject):
                 page._toggle_live()
         elif name == "save":  # never a pop-up on the PC: the instructor is at the phone
             cadet = page.cadet_box.currentData()
-            if page.result is None:
+            result = self._result()
+            if result is None:
                 self.message = tr('Nothing to save yet.')
             elif cadet is None or cadet != getattr(page, "_live_cadet", cadet):
                 self.message = tr('Choose the cadet before starting live, so the lock and height used for scoring are theirs.')
+            elif result is self._saved:
+                self.message = tr("Saved to {0}'s record.", page.cadet_box.currentText())
             else:
-                page._save()
-                self.message = page.progress_label.text()
+                saved = page._save()
+                self._saved = result if saved else self._saved
+                self.message = page.progress_label.text() if saved else tr('Not saved')
         self.publish()
 
     def _start(self, command: dict) -> None:
         page = self.page
+        cadet, view = page.cadet_box.findData(command.get("cadet")), command.get("view", "front")
+        drill = page.position_box.findData(command.get("drill"))
+        # check everything first: a cadet deleted meanwhile must not become "no cadet", nor an unknown drill the last one
+        if cadet < 0 or drill < 0 or view not in ("front", "side"):
+            self.message = tr('That cadet or drill is no longer on the PC. Connect again to get the new list.')
+            return
         if page.live is not None and page.phone_view is None:
             self.message = tr('The PC cameras are running. Stop live on the PC first.')
             return
         if page.live is None and getattr(page, "_stopping", None) is not None:
             self.message = tr('The cameras are still closing, try again.')
             return
+        if page.live is not None and (command.get("cadet") != page._live_cadet or view != page.phone_view):
+            page._toggle_live()  # still running for another cadet or side: his result must not go to this one
+            if getattr(page, "_stopping", None) is not None:
+                self.message = tr('The cameras are still closing, try again.')
+                return
         if page.live is None:
-            cadet = page.cadet_box.findData(command.get("cadet"))
-            page.cadet_box.setCurrentIndex(max(cadet, 0))
-        index = page.position_box.findData(command.get("drill"))
-        if index >= 0:
-            page.position_box.setCurrentIndex(index)
+            page.cadet_box.setCurrentIndex(cadet)
+        page.position_box.setCurrentIndex(drill)
         if page.live is None:
             self._started = time.monotonic()
-            page.start_live("side" if command.get("view") == "side" else "front")
+            page.start_live(view)

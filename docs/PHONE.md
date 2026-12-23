@@ -12,6 +12,8 @@ The phone is the camera and a screen. The PC runs the pose model and the rules, 
 3. Choose the cadet, the drill and where the phone stands, then **3. Start live**. Keep only the cadet in the picture until locked (with *Lock by hand signal* on, the cadet raises one hand, then the other).
 4. **Save to cadet record** files the result on the PC. **Change PC or code** goes back to the first screen; the app also goes there by itself when the PC shows a new code.
 
+While the cadet is out of view the phone shows **Last result** without a score; saving then files that earlier result. Results judged with the PC's own cameras are neither shown nor saved from the phone.
+
 If it cannot connect, allow `pythonw.exe` through Windows Firewall on the Tailscale network.
 
 With the phone at the side, the hand signal has not been tried and one arm may hide the other: if the cadet does not lock, untick **Lock by hand signal** on the PC before starting.

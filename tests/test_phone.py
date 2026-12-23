@@ -115,3 +115,87 @@ def test_wrong_code_post_delivers_rejection_without_dispatch(served):
         assert status_of(server, "/command", data=b'{"name":"save"}', code="wrong") == 401
     assert not commands
     assert call(server, "/hello")["protocol"] == server_module.PROTOCOL
+
+
+@pytest.fixture
+def phone_page(tmp_path, monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    monkeypatch.setenv("DRILLEVAL_HOME", str(tmp_path))
+    from backend.store.db import Store
+    from desktop.pages import evaluate as page_module
+    from desktop.phone import PhoneBridge
+    from desktop.settings import Settings
+    from tests.test_desktop import IdleLive
+
+    class Live(IdleLive):
+        def __init__(self, *_args, **_kw):
+            super().__init__()
+
+    monkeypatch.setattr(page_module, "LiveWorker", Live)
+    monkeypatch.setattr("desktop.phone.PhoneServer", lambda hub, **kw: PhoneServer(hub, host="127.0.0.1", **kw))
+    page = page_module.EvaluatePage(Store(tmp_path / "drill.db"), Settings(cameras={"front": "0", "side": ""}, coach_ai=False))
+    page.cadet_ids = [page.store.add_cadet("Alpha"), page.store.add_cadet("Beta")]
+    page.refresh_cadets()
+    page.phone = PhoneBridge(page, port=0)
+    yield page
+    page.shutdown()
+    app.processEvents()
+    page.store.close()
+
+
+def savdhan_result():
+    from backend.drill.evaluator import evaluate
+    from backend.drill.rules import Position
+    from tests.test_drill_rules import front, hold, profile
+
+    return evaluate(hold(front(), profile()), Position.SAVDHAN)[0]
+
+
+def test_an_earlier_result_is_not_shown_as_the_current_one(phone_page):
+    page, cadet = phone_page, phone_page.cadet_ids[0]
+    page.phone._run({"name": "start", "drill": "savdhan", "view": "front", "cadet": cadet})
+    page._show_result(savdhan_result())
+    page.phone.publish()
+    now = page.phone.hub.state()
+    assert now["verdict"] == "PASS" and now["verdict_key"] == "PASS" and now["score"] is not None
+    page._show_result(None)  # he walked out of the picture
+    page.phone.publish()
+    late = page.phone.hub.state()
+    assert late["verdict"].startswith("Last result") and late["verdict_key"] == "" and late["score"] is None
+    page.phone._run({"name": "save"})
+    page.phone._run({"name": "save"})  # a second tap
+    assert len(page.store.results(cadet)) == 1 and "Alpha" in page.phone.message
+
+
+def test_the_phone_does_not_file_what_the_pc_cameras_judged(phone_page):
+    page, cadet = phone_page, phone_page.cadet_ids[0]
+    page.cadet_box.setCurrentIndex(page.cadet_box.findData(cadet))
+    page._toggle_live()
+    page._show_result(savdhan_result())
+    page.phone._run({"name": "save"})
+    assert not page.store.results(cadet) and page.phone.message
+    assert page.phone.hub.state()["verdict"] == "" and page.phone.hub.state()["detail"] == ""
+    assert page._save() and len(page.store.results(cadet)) == 1  # the PC itself still can
+
+
+def test_a_choice_the_pc_does_not_know_starts_nothing(phone_page):
+    page, good = phone_page, {"name": "start", "drill": "vishram", "view": "side", "cadet": phone_page.cadet_ids[0]}
+    chosen = page.cadet_box.currentIndex(), page.position_box.currentIndex()
+    for wrong in ({"cadet": 777}, {"drill": "missing"}, {"drill": None}, {"view": "bad"}):
+        page.phone._run({**good, **wrong})
+        assert page.live is None and page.phone.message
+        assert (page.cadet_box.currentIndex(), page.position_box.currentIndex()) == chosen
+    page.phone._run(good)
+    assert page.live is not None and page.cadet_box.currentData() == good["cadet"] and not page.phone.message
+
+
+def test_starting_for_another_cadet_ends_the_session_of_the_first(phone_page):
+    page, (first, second) = phone_page, phone_page.cadet_ids
+    page.phone._run({"name": "start", "drill": "savdhan", "view": "front", "cadet": first})
+    session = page.live
+    page.phone._run({"name": "start", "drill": "savdhan", "view": "front", "cadet": second})
+    if page.live is None:  # the first camera was still closing
+        page.phone._run({"name": "start", "drill": "savdhan", "view": "front", "cadet": second})
+    assert page.live is not session and page._live_cadet == second

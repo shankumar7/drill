@@ -6,7 +6,7 @@ import pytest
 from backend.drill.evaluator import Observation, evaluate, judge_window, main_result
 from backend.drill.rules import MOVEMENTS, ONCE, POSITION_TITLES, RULES, Position
 from backend.drill.turns import heading, stepping_s
-from backend.pose.skeleton import Pose
+from backend.pose.skeleton import HALPE26, Pose
 from tests.test_drill_rules import front, profile
 
 HEIGHT = 172.0
@@ -63,6 +63,21 @@ def test_one_stamped_foot_is_not_a_march():
     one = held(lifted("left_ankle"), 0, 0.5) + held(front(), 0.5, 2)
     both = held(lifted("left_ankle"), 0, 0.5) + held(lifted("right_ankle"), 0.5, 0.5)
     assert stepping_s(one) == 0 and stepping_s(both) >= 0.9
+
+
+def test_heading_when_he_stands_not_quite_side_on():
+    def turned(across, nose):
+        pose = front()
+        middle = pose.mid("left_shoulder", "right_shoulder")
+        torso = np.linalg.norm(middle - pose.mid("left_hip", "right_hip"))
+        for name, x in (("left_shoulder", across / 2), ("right_shoulder", -across / 2), ("nose", nose)):
+            pose.keypoints[HALPE26.index(name), 0] = middle[0] + x * torso
+        return heading(pose)
+
+    # a cadet filmed from a road's edge read 0.33 to 0.45 across the shoulders after a correct about turn
+    assert turned(0.4, -0.23) == 90 and turned(-0.4, 0.33) == 270
+    assert turned(0.4, -0.12) is None and turned(0.4, 0.0) is None  # half way round: still not known
+    assert turned(0.1, -0.12) == 90
 
 
 def test_the_halt_is_kept_in_live_mode_only_once_it_has_happened():

@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from backend.calibration.ground_plane import GroundPlaneMapper
-from backend.calibration.height import CameraGeometry, HeightEstimator
+from backend.calibration.height import CameraGeometry, HeightEstimator, head_and_feet
 from backend.pose.skeleton import HALPE26, Pose
 
 W, H, HFOV = 1280, 720, 70.0
@@ -122,3 +122,58 @@ def test_a_camera_that_stops_delivering_pictures_counts_as_offline():
     assert source.online
     source._last_ok -= 3.0  # read() is stuck: no error, no frame
     assert not source.online and source.health == "offline"
+
+
+def test_one_foot_below_the_picture_is_not_measured():
+    pose = standing(camera(0.0), 0, 0, 172.0)
+    assert head_and_feet(pose, (H, W, 3)) is not None
+    pose.keypoints[HALPE26.index("left_heel"), 1] = H + 10  # the middle of both feet is still inside
+    assert head_and_feet(pose, (H, W, 3)) is None
+
+
+def test_a_failed_save_keeps_the_working_calibration(tmp_path, monkeypatch):
+    path = tmp_path / "front.yaml"
+    mapper = mapper_for(camera(0.0))
+    mapper.save(path)
+    before = path.read_bytes()
+
+    def full(_data, handle):
+        handle.write("homog")
+        raise OSError("disk full")
+
+    monkeypatch.setattr("yaml.safe_dump", full)
+    with pytest.raises(OSError):
+        mapper.save(path)
+    assert path.read_bytes() == before and [p.name for p in tmp_path.iterdir()] == ["front.yaml"]
+
+
+def test_marks_are_only_saved_for_the_camera_they_were_set_on(tmp_path, monkeypatch):
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    monkeypatch.setenv("DRILLEVAL_HOME", str(tmp_path))
+    from desktop.pages import calibration as module
+    from desktop.settings import Settings
+
+    page = module.CalibrationPage(Settings())
+    picture = np.zeros((480, 640, 3), np.uint8)
+
+    def mark():
+        page.set_image(picture)
+        for point in ((500, 400), (100, 400), (160, 200), (440, 200)):
+            page._clicked(*point)
+
+    page.camera.setCurrentText("front")
+    mark()
+    page.camera.setCurrentText("side")
+    assert app is not None and page.image is None and not page.points and not page.save_btn.isEnabled()
+    mark()
+    page._save()
+    assert [p.name for p in module.calibration_dir().glob("*.yaml")] == ["side.yaml"]
+    warned = []
+    monkeypatch.setattr(module.QMessageBox, "warning", lambda *a: warned.append(a[-1]))
+    monkeypatch.setattr("yaml.safe_dump", lambda *_a: (_ for _ in ()).throw(OSError("disk full")))
+    page._save()
+    assert warned and GroundPlaneMapper.load(module.calibration_dir() / "side.yaml").is_ready
