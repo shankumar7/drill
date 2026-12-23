@@ -24,6 +24,7 @@ from backend.drill.rules import INF, Position, Rule
 
 SAMPLE_HZ = 30.0
 MIN_SEGMENT_S = 2.0
+MAX_GAP_S = 0.5
 # Only report a pace rate when the rhythm is clearly periodic over enough time;
 # otherwise "not evaluable" (hand-held, panning or partly counted footage).
 MIN_PERIODICITY = 0.6
@@ -67,6 +68,14 @@ def cadence_rule(paces_per_min: float) -> Rule:
     )
 
 
+def _seen_s(obs: list[Observation]) -> float:
+    """Seconds the best camera really had him in view: a gap counts as unseen."""
+    times: dict[str, list[float]] = {}
+    for o in obs:
+        times.setdefault(o.view, []).append(o.t)
+    return max((sum(b - a for a, b in zip(ts, ts[1:]) if b - a <= MAX_GAP_S) for ts in times.values()), default=0.0)
+
+
 def marching_segments(observations: list[Observation], min_s: float = MIN_SEGMENT_S) -> list[Hold]:
     """Stretches between holds (the cadet is moving) of at least ``min_s``."""
     if not observations:
@@ -77,7 +86,9 @@ def marching_segments(observations: list[Observation], min_s: float = MIN_SEGMEN
     out = []
     for start, end in zip(edges[::2], edges[1::2]):
         if end - start >= min_s:
-            out.append(Hold(start, end, [o for o in observations if start <= o.t <= end]))
+            seen = [o for o in observations if start <= o.t <= end]
+            if _seen_s(seen) >= 0.5 * (end - start):  # hidden for most of it: paces nobody saw are not missing paces
+                out.append(Hold(start, end, seen))
     return out
 
 

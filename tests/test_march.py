@@ -70,3 +70,11 @@ def test_irregular_movement_is_not_scored():
     [result] = evaluate(obs, Position.TEJ_CHAAL)
     rule = next(r for r in result.rules if r.rule.feature == "cadence_per_min")
     assert rule.status == "not_evaluable"
+
+
+def test_a_march_hidden_most_of_the_time_gets_no_verdict():
+    full = marching(120)
+    start, end = full[0].t, full[-1].t
+    hidden = [o for o in full if o.t < start + 0.4 or o.t > end - 0.2]  # another cadet stood in between
+    assert evaluate(full, Position.TEJ_CHAAL)
+    assert evaluate(hidden, Position.TEJ_CHAAL) == []
