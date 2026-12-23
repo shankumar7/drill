@@ -17,6 +17,7 @@ import numpy as np
 
 from backend.drill.evaluator import Hold, Observation, PositionResult, RuleResult, evaluate_hold, find_holds
 from backend.drill.features import DEFAULT_HEIGHT_CM
+from backend.drill.march import paces_seen
 from backend.drill.rules import RULES, TURN_ANGLES, Position
 from backend.pose.skeleton import Pose
 
@@ -24,6 +25,9 @@ MIN_HALT_HOLD_S = 1.0
 STEP_LIFT = 0.06  # ankle height difference, as a share of body height, that means a pace
 # shorter than this, a turn may still be in progress (pivot, pause, bring the foot in)
 MIN_FINAL_HOLD_S = 1.5
+# but once both feet are together it is over
+FEET_TOGETHER_CM = 16.0
+MIN_HEADING_S = 0.3
 
 
 def heading(p: Pose) -> int | None:
@@ -60,24 +64,50 @@ def _common_heading(observations: list[Observation]) -> int | None:
     return value if count >= 4 and count >= 0.6 * sum(seen.values()) else None
 
 
-def turned(first: Hold, last: Hold) -> tuple[int | None, int, str | None]:
-    """(angle turned, cameras agreeing, one of their names). The angle is None when
-    no camera saw both ends, or the cameras do not agree."""
-    by_view: dict[str, tuple[list, list]] = defaultdict(lambda: ([], []))
-    for end, hold in enumerate((first, last)):
-        for o in hold.observations:
-            by_view[o.view][end].append(o)
+def _headings(observations: list[Observation]) -> list[tuple[float, float, int]]:
+    """(start, end, heading) of every direction one camera saw him keep for a moment."""
+    runs: list[list] = []
+    for o in observations:
+        h = heading(o.pose)
+        if h is None:
+            continue
+        if runs and runs[-1][2] == h and o.t - runs[-1][1] <= 0.3:
+            runs[-1][1] = o.t
+            runs[-1][3] += 1
+        else:
+            runs.append([o.t, o.t, h, 1])
+    return [(a, b, h) for a, b, h, n in runs if n >= 4 and b - a >= MIN_HEADING_S]
+
+
+def turned(observations: list[Observation], last: Hold) -> tuple[int | None, int, str | None]:
+    """(angle turned, cameras agreeing, one of their names): the direction he faced first
+    against the direction of the final hold. The angle is None when no camera saw both
+    ends, or the cameras do not agree."""
+    by_view: dict[str, list[Observation]] = defaultdict(list)
+    for o in observations:
+        by_view[o.view].append(o)
     angles = {}
-    for view, (before, after) in by_view.items():
-        a, b = _common_heading(before), _common_heading(after)
-        if a is not None and b is not None:
-            angles[view] = _wrap(b - a)
+    for view, obs in by_view.items():
+        after = _common_heading([o for o in obs if last.start <= o.t <= last.end])
+        before = next(iter(_headings(obs)), None)
+        if after is not None and before is not None:
+            angles[view] = _wrap(after - before[2])
     if not angles:
         return None, 0, None
     value, count = Counter(angles.values()).most_common(1)[0]
     if count * 2 <= len(angles):
         return None, 0, None
     return value, count, next(v for v, a in angles.items() if a == value)
+
+
+def _feet_together(hold: Hold, height_cm: float) -> bool:
+    """Every camera that sees his ankles sees them together (not a pause in the pivot)."""
+    gaps: dict[str, list[float]] = defaultdict(list)
+    for o in hold.observations:
+        p = o.pose
+        if p.height_px > 0 and p.has("left_ankle", "right_ankle"):
+            gaps[o.view].append(abs(p.xy("left_ankle")[0] - p.xy("right_ankle")[0]) * height_cm / p.height_px)
+    return bool(gaps) and all(np.median(g) <= FEET_TOGETHER_CM for g in gaps.values())
 
 
 def _result(position: Position, hold: Hold, height_cm: float, first_checks: list[RuleResult]) -> PositionResult:
@@ -93,9 +123,9 @@ def evaluate_turn(observations: list[Observation], position: Position, height_cm
     if not holds:
         return []
     last = holds[-1]
-    angle, frames, view = turned(holds[0], last) if len(holds) > 1 else (None, 0, None)
-    if len(holds) == 1:  # he never moved
-        angle, view = 0, last.observations[0].view if last.observations else None
+    angle, frames, view = turned(observations, last)
+    if angle == 0 and observations[-1].t - last.end > 1.0:
+        angle = None  # he moved after that stance: the turn may be under way
     rule = RULES[position][0]
     if angle is None:
         check = RuleResult(rule, "not_evaluable", None, None, None)
@@ -107,7 +137,9 @@ def evaluate_turn(observations: list[Observation], position: Position, height_cm
     made = next((p for p, a in TURN_ANGLES.items() if a == angle), None)
     result.detected = made or (Position.SAVDHAN if angle == 0 else None)
     result.commanded = position
-    result.complete = made is not None and last.duration >= MIN_FINAL_HOLD_S
+    result.complete = made is not None and (
+        last.duration >= MIN_FINAL_HOLD_S or _feet_together(last, height_cm)
+    )
     return [result]
 
 
@@ -130,12 +162,27 @@ def stepping_s(observations: list[Observation]) -> float:
     return len(bins) / 10 if both else 0.0
 
 
+def marched_s(observations: list[Observation]) -> float:
+    """Seconds of marching as the best camera saw it. The two steps of an about turn are not a march."""
+    by_view: dict[str, list[Observation]] = defaultdict(list)
+    for o in observations:
+        by_view[o.view].append(o)
+    best = 0.0
+    for obs in by_view.values():
+        paces = paces_seen(obs)
+        if paces >= 3:
+            best = max(best, stepping_s(obs))
+        if paces >= 5:  # crossing the picture side on, where stepping_s cannot tell the feet apart
+            best = max(best, paces * 0.5)
+    return best
+
+
 def evaluate_halt(observations: list[Observation], height_cm: float = DEFAULT_HEIGHT_CM) -> list[PositionResult]:
     holds = find_holds(observations)
     if not holds or not observations:
         return []
     last = holds[-1]
-    moving = stepping_s([o for o in observations if o.t < last.start])
+    moving = marched_s([o for o in observations if o.t < last.start])
     marched, halted = RULES[Position.THAM][:2]
     checks = [
         RuleResult(rule, rule.status(value), round(rule.score(value), 1), round(value, 1), last.observations[0].view)

@@ -43,14 +43,8 @@ def facing(p: Pose) -> Facing:
     if shoulder_w / torso < 0.45:
         return Facing.PROFILE
     # Facing the camera: the person's left shoulder appears on the image's right.
-    # Face keypoints confirm it (on a back view eyes/nose are low-confidence).
-    left_on_right = p.xy("left_shoulder")[0] > p.xy("right_shoulder")[0]
-    face = np.mean([p.conf(n) for n in ("nose", "left_eye", "right_eye")])
-    if left_on_right and face > 0.5:
-        return Facing.FRONT
-    if not left_on_right and face < 0.5:
-        return Facing.BACK
-    return Facing.FRONT if face > 0.5 else Facing.BACK
+    # Not from the face: the pose model is just as sure of a face seen from behind.
+    return Facing.FRONT if p.xy("left_shoulder")[0] > p.xy("right_shoulder")[0] else Facing.BACK
 
 
 def _angle(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float:
@@ -130,6 +124,16 @@ def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM, foot_ratio: float | N
             f["trunk_side_lean_deg"] = _from_vertical(p.mid("left_hip", "right_hip"), p.mid("left_shoulder", "right_shoulder"))
         if p.has("left_wrist", "right_wrist"):
             f["wrist_gap_cm"] = float(np.linalg.norm(p.xy("left_wrist") - p.xy("right_wrist"))) * cm
+            if view == Facing.FRONT and p.has("left_hip", "right_hip"):
+                hips = p.mid("left_hip", "right_hip")
+                out, up = (
+                    float(np.mean([abs(p.xy(f"{s}_wrist")[0] - hips[0]) - abs(p.xy(f"{s}_hip")[0] - hips[0]) for s in ("left", "right")])) * cm,
+                    float(np.mean([p.xy(f"{s}_hip")[1] - p.xy(f"{s}_wrist")[1] for s in ("left", "right")])) * cm,
+                )
+                if out < 3 and up >= 5:  # drawn up and in: behind the back
+                    f["hands_behind_front_cm"] = up
+                elif out > 8:  # plainly outside the hips: at his sides
+                    f["hands_behind_front_cm"] = min(up, 0.0)
             if view == Facing.BACK and p.has("left_hip", "right_hip"):
                 # Seen from behind, hands clasped at the small of the back: wrists
                 # together, on the spine, at belt height.
@@ -142,6 +146,8 @@ def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM, foot_ratio: float | N
                 f["hands_clasped_behind_cm"] = (spread + abs(wrists[0] - hips[0])) * cm + off_height
 
     if view == Facing.PROFILE:
+        if p.has("left_ankle", "right_ankle"):
+            f["feet_apart_side_cm"] = abs(p.xy("left_ankle")[0] - p.xy("right_ankle")[0]) * cm
         side = "left" if p.conf("left_hip") >= p.conf("right_hip") else "right"
         s, h, a = f"{side}_shoulder", f"{side}_hip", f"{side}_ankle"
         if p.has(s, h):

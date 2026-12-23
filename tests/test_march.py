@@ -40,10 +40,23 @@ def test_cadence_is_recovered(cadence, movement):
     assert abs(rule.value - cadence) <= 4
 
 
-def test_wrong_pace_rate_fails():
+def test_wrong_pace_rate_is_advice_not_a_failure():
     [result] = evaluate(marching(100), Position.TEJ_CHAAL, paces_per_min=120)
     rule = next(r for r in result.rules if r.rule.feature == "cadence_per_min")
-    assert rule.status == "fail" and abs(rule.value - 100) <= 4
+    assert rule.status == "marginal" and abs(rule.value - 100) <= 4
+
+
+def test_quick_and_slow_march_are_told_apart_by_the_arms():
+    def swinging(o):  # hands up to shoulder height every other pace
+        k = o.pose.keypoints
+        k[o.pose._index["left_wrist"], 1] -= max(0.0, np.sin(2 * np.pi * (o.t - 1))) * 150
+        return o
+
+    quick, slow = [swinging(o) for o in marching(120)], marching(70)
+    assert evaluate(quick, Position.TEJ_CHAAL)[0].verdict == "PASS"
+    assert evaluate(quick, Position.DHIRE_CHAAL)[0].verdict == "WRONG POSITION"
+    assert evaluate(slow, Position.DHIRE_CHAAL)[0].verdict == "PASS"
+    assert evaluate(slow, Position.TEJ_CHAAL)[0].verdict == "WRONG POSITION"
 
 
 def test_irregular_movement_is_not_scored():

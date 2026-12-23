@@ -124,6 +124,20 @@ Heading is read from the order of the shoulders and, side on, from the nose, to 
 Footage notes: the front and back files of the Dayne_Mudh take show marching, so that turn was checked on its side view only. Tham has front views only.
 
 
+## Fair scoring · 23 December 2026
+
+This section replaces the older text above where they differ. Changed after a correct cadet's video was marked wrong. Checked on 16 takes of one instructor and one video of one cadet; the limits were adjusted on those same videos, so new cadets are the real test.
+
+- **Defining checks** decide the verdict: heels together or apart, hand at the brow, arm raised, head direction, turn angle, halted from the march, arms swinging or steady.
+- **Details** give advice only: feet at 30°, pace rate and pace length never fail a drill. Knees, body and side lean, level shoulders, toe gap and forearm angle fail only when more than one tolerance out (neck: two). A missed detail scores at least 80.
+- **Hands behind the back**: the side and back cameras can confirm this but not rule it out. The front camera fails it only when the hands are plainly at the sides.
+- **Side salutes**: the head turn is read while the arm is rising, because the hand then hides the face. An unclear head gives INCOMPLETE, never WRONG POSITION. The right upper arm may be 80–145° in every salute.
+- **Salutes, live**: standing before or after the salute shows no result instead of WRONG POSITION. A hold is split where a hand goes above or below the shoulder.
+- **Turns**: measured from the direction he first faced. A short stop counts once both feet are together. Side on, the feet are checked in the picture's width.
+- **Marches**: at least 4 paces seen. Tej and Dhire Chaal are told apart by the arms: hands reaching 60% of the way from hip to shoulder, or staying under 35%. The instructor's own Tej Chaal is about 84 paces a minute, so the 120 target is advice.
+- **Tham**: at least 3 paces seen by one camera, so the two steps of an about turn are not a march.
+- **Recorded takes**: weak detections (tree trunks, railings) are ignored and a passer-by no longer replaces the cadet.
+
 ## Evidence handling · 17 December 2026
 
 No numerical target or tolerance changed. Minimum support stays at four frames, now from a single physical camera and facing. Previously all cameras with that facing were pooled and the first allowed facing won. Now the strongest eligible view supplies a confidence-weighted median. Evidence quality combines coverage and available pose confidence. It is not a calibrated likelihood of passing.

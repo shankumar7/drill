@@ -20,7 +20,7 @@ import numpy as np
 
 from backend.drill.evaluator import Hold, Observation, PositionResult, RuleResult, find_holds
 from backend.drill.features import DEFAULT_HEIGHT_CM, Facing, facing
-from backend.drill.rules import Position, Rule
+from backend.drill.rules import INF, Position, Rule
 
 SAMPLE_HZ = 30.0
 MIN_SEGMENT_S = 2.0
@@ -33,23 +33,28 @@ PACE_RATES = {"Unit / regiment (120)": 120, "Recruits (135)": 135, "Rifle units 
 
 CADENCE = Rule(
     "cadence", "Pace rate", "kadam ki raftar ek minute mein 120 kadam", "LO 1.1.4 para 3",
-    "cadence_per_min", low=115, high=125, tolerance=10, unit="/min",
+    "cadence_per_min", low=115, high=125, tolerance=10, unit="/min", detail=INF,
 )  # fmt: skip
 CADENCE_SLOW = Rule(
     "cadence_slow", "Pace rate", "kadam ki raftar 1-minute mein 70 kadam", "LO 1.1.4 para 11",
-    "cadence_per_min", low=66, high=74, tolerance=8, unit="/min",
+    "cadence_per_min", low=66, high=74, tolerance=8, unit="/min", detail=INF,
 )  # fmt: skip
 PACE_LENGTH = Rule(
     "pace_length", "Pace length 30 inches", "kadam ki lambai 30-inch", "LO 1.1.4 para 3",
-    "pace_length_cm", low=70, high=83, tolerance=12, unit="cm", views=(Facing.PROFILE,),
+    "pace_length_cm", low=70, high=83, tolerance=12, unit="cm", views=(Facing.PROFILE,), detail=INF,
 )  # fmt: skip
+PACES = Rule(
+    "paces", "Marching in clear paces", "kadam se kadam", "LO 1.1.4 para 3",
+    "paces_seen", low=4, tolerance=2, unit="paces",
+)  # fmt: skip
+# Height of the swinging hand between hip (0) and shoulder (100), so any camera can judge it.
 ARM_SWING = Rule(
     "arm_swing_forward", "Arm swings forward to shoulder height", "dahina baju aage kandhe ki line mein",
-    "LO 1.1.4 para 6", "arm_swing_forward_deg", low=70, high=110, tolerance=25, unit="°", views=(Facing.PROFILE,),
+    "LO 1.1.4 para 6", "arm_lift_pct", low=60, tolerance=30, unit="%",
 )  # fmt: skip
 SLOW_ARMS = Rule(
     "arms_still_slow_march", "Arms steady at the sides", "baki position savdhan", "LO 1.1.4 para 14",
-    "arm_swing_forward_deg", high=30, tolerance=20, unit="°", views=(Facing.PROFILE,),
+    "arm_lift_pct", high=35, tolerance=25, unit="%",
 )  # fmt: skip
 
 
@@ -147,6 +152,39 @@ def _stride_period(s: np.ndarray, min_s: float = 0.7, max_s: float = 2.2) -> tup
     return (lo + first) / SAMPLE_HZ, float(window[first])
 
 
+def paces_seen(obs: list[Observation]) -> int:
+    """Paces one camera saw: each time his feet part and close again."""
+    count, apart = 0, False
+    for o in obs:
+        p = o.pose
+        if p.height_px <= 0 or not p.has("left_ankle", "right_ankle"):
+            continue
+        axis = 0 if facing(p) == Facing.PROFILE else 1
+        gap = abs(p.xy("left_ankle")[axis] - p.xy("right_ankle")[axis]) / p.height_px
+        wide, close = (0.16, 0.09) if axis == 0 else (0.05, 0.025)
+        if not apart and gap > wide:
+            count, apart = count + 1, True
+        elif apart and gap < close:
+            apart = False
+    return count
+
+
+def arm_lift(obs: list[Observation]) -> float | None:
+    """How high the hands swing, in % of the way from hip to shoulder (90th percentile)."""
+    lifts = []
+    for o in obs:
+        p = o.pose
+        up = []
+        for side in ("left", "right"):
+            if p.has(f"{side}_shoulder", f"{side}_hip", f"{side}_wrist"):
+                hip, shoulder = p.xy(f"{side}_hip")[1], p.xy(f"{side}_shoulder")[1]
+                if hip - shoulder > 1:
+                    up.append(100 * (hip - p.xy(f"{side}_wrist")[1]) / (hip - shoulder))
+        if up:
+            lifts.append(max(up))
+    return float(np.percentile(lifts, 90)) if len(lifts) >= 10 else None
+
+
 def march_features(segment: Hold, height_cm: float = DEFAULT_HEIGHT_CM) -> dict[str, dict[Facing, list[float]]]:
     values: dict[str, dict[Facing, list[float]]] = defaultdict(lambda: defaultdict(list))
     by_view: dict[str, list[Observation]] = defaultdict(list)
@@ -172,21 +210,13 @@ def march_features(segment: Hold, height_cm: float = DEFAULT_HEIGHT_CM) -> dict[
                 if travel_px > np.median(h):
                     speed_cm_s = abs(np.polyfit(t, hx, 1)[0]) * height_cm / np.median(h)
                     values["pace_length_cm"][Facing.PROFILE].append(speed_cm_s / (cadence / 60.0))
-        # arm swing, side view: how high the forward-swinging arm rises (0 = down, 90 = shoulder height)
-        swings = []
-        for o in obs:
-            p = o.pose
-            if facing(p) != Facing.PROFILE or not p.has("nose"):
-                continue
-            ahead = np.sign(p.xy("nose")[0] - p.mid("left_hip", "right_hip")[0]) if p.has("left_hip", "right_hip") else 0
-            for side in ("left", "right"):
-                s, w = f"{side}_shoulder", f"{side}_wrist"
-                if ahead and p.has(s, w):
-                    v = p.xy(w) - p.xy(s)
-                    if np.sign(v[0]) == ahead:
-                        swings.append(np.degrees(np.arctan2(abs(v[0]), v[1])))
-        if len(swings) >= 6:
-            values["arm_swing_forward_deg"][Facing.PROFILE].append(float(np.percentile(swings, 90)))
+    seen = max(by_view.values(), key=paces_seen, default=[])
+    lift = arm_lift(seen)
+    if seen:
+        view = max({facing(o.pose) for o in seen}, key=[facing(o.pose) for o in seen].count)
+        values["paces_seen"][view] = [paces_seen(seen)]
+        if lift is not None:
+            values["arm_lift_pct"][view] = [lift]
     if best is not None:
         for view in (Facing.FRONT, Facing.BACK, Facing.PROFILE):
             values["cadence_per_min"][view] = [best[1]] * 10 if view == best[2] else []
@@ -197,9 +227,9 @@ def evaluate_march(
     observations: list[Observation], movement: Position, height_cm: float = DEFAULT_HEIGHT_CM, paces_per_min: float = 120
 ) -> list[PositionResult]:
     if movement == Position.TEJ_CHAAL:
-        rules = (cadence_rule(paces_per_min), PACE_LENGTH, ARM_SWING)
+        rules = (PACES, ARM_SWING, cadence_rule(paces_per_min), PACE_LENGTH)
     else:
-        rules = (CADENCE_SLOW, PACE_LENGTH, SLOW_ARMS)
+        rules = (PACES, SLOW_ARMS, CADENCE_SLOW, PACE_LENGTH)
     out = []
     for segment in marching_segments(observations):
         values = march_features(segment, height_cm)
@@ -207,13 +237,17 @@ def evaluate_march(
         for rule in rules:
             by_view = values.get(rule.feature, {})
             chosen = next((v for v in (Facing.PROFILE, Facing.FRONT, Facing.BACK) if by_view.get(v)), None)
-            if chosen is None or (rule.views and chosen not in rule.views and rule.feature != "cadence_per_min"):
+            if chosen is None or (rule.views and chosen not in rule.views ):
                 results.append(RuleResult(rule, "not_evaluable", None, None, None))
                 continue
             value = float(np.median(by_view[chosen]))
             score = rule.score(value)
             status = rule.status(value)
             results.append(RuleResult(rule, status, round(score, 1), value, chosen.value, len(by_view[chosen])))
-        detected = movement if values.get("cadence_per_min") else None
+        # quick or slow march: told apart by the arms, once he is seen marching
+        first = lambda name: next((v[0] for v in values.get(name, {}).values() if v), None)  # noqa: E731
+        lift, detected = first("arm_lift_pct"), None
+        if lift is not None and (first("paces_seen") or 0) >= PACES.low:
+            detected = Position.TEJ_CHAAL if lift >= 50 else Position.DHIRE_CHAAL if lift <= 40 else None
         out.append(PositionResult(movement, segment, detected, results, commanded=movement))
     return out

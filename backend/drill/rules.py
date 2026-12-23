@@ -66,6 +66,7 @@ POSITION_TITLES = {
 
 
 EDGE_SCORE = 85.0  # score at the edge of a check's target range
+DETAIL_SCORE = 80.0  # lowest score of a missed detail: advice, not a reason to fail the drill
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,11 @@ class Rule:
     unit: str = ""
     ideal: float | None = None  # value that scores 100; None = derived from low/high
     views: tuple[Facing, ...] = (Facing.FRONT, Facing.BACK, Facing.PROFILE)  # in order of preference
+
+    # A detail the cameras measure only roughly (feet at 30°, a level shoulder). Missing it is
+    # advice; it fails the drill only when out by more than this many tolerances. 0 = a defining check.
+    detail: float = 0.0
+    one_way: bool = False  # the camera can confirm this but not rule it out: a miss counts as "not seen"
 
     @property
     def measurable(self) -> bool:
@@ -104,14 +110,15 @@ class Rule:
     def status(self, value: float) -> str:
         """pass inside the target, marginal within half a tolerance of it, else fail."""
         excess = self._excess(value)
-        return "pass" if excess == 0 else "marginal" if excess <= self.tolerance / 2 else "fail"
+        return "pass" if excess == 0 else "marginal" if excess <= self.tolerance * max(0.5, self.detail) else "fail"
 
     def score(self, value: float) -> float:
         """Graded score: 100 at the ideal value, EDGE_SCORE at the edge of the
         target, falling linearly to 0 one tolerance outside it."""
         excess = self._excess(value)
         if excess > 0:
-            return max(0.0, EDGE_SCORE * (1.0 - excess / self.tolerance))
+            graded = max(0.0, EDGE_SCORE * (1.0 - excess / self.tolerance))
+            return max(graded, DETAIL_SCORE) if self.detail and self.status(value) == "marginal" else graded
         ideal = self.ideal_value
         if value == ideal:
             return 100.0
@@ -145,25 +152,25 @@ HEELS_TOGETHER = Rule(
 )  # fmt: skip
 FEET_30 = Rule(
     "feet_30_degrees", "Feet at 30°", "panjon ka angle 30 degree", "LO 1.1.1 para 17",
-    "feet_angle_deg", low=20, high=40, tolerance=15, unit="°", views=F,
+    "feet_angle_deg", low=20, high=40, tolerance=15, unit="°", views=F, detail=INF,
 )  # fmt: skip
 KNEES_BRACED = (
     Rule("left_knee_braced", "Left knee braced", "donon ghutne kase hue", "LO 1.1.1 para 17",
-         "left_knee_angle", low=170, tolerance=12, unit="°", views=P),
+         "left_knee_angle", low=170, tolerance=12, unit="°", views=P, detail=1),
     Rule("right_knee_braced", "Right knee braced", "donon ghutne kase hue", "LO 1.1.1 para 17",
-         "right_knee_angle", low=170, tolerance=12, unit="°", views=P),
+         "right_knee_angle", low=170, tolerance=12, unit="°", views=P, detail=1),
 )  # fmt: skip
 UPRIGHT = (
     Rule("body_upright", "Body upright, chest out", "pet andar, chhati uthi hui", "LO 1.1.1 para 17",
-         "trunk_lean_deg", high=7, tolerance=8, unit="°", views=P),
+         "trunk_lean_deg", high=7, tolerance=8, unit="°", views=P, detail=1),
     Rule("no_side_lean", "No lean to either side", "baki position savdhan", "LO 1.1.1 para 17",
-         "trunk_side_lean_deg", high=4, tolerance=6, unit="°", views=FB),
+         "trunk_side_lean_deg", high=4, tolerance=6, unit="°", views=FB, detail=1),
     Rule("neck_to_collar", "Neck back to the collar, chin up", "gardan collar ke sath mili hui, chin upar",
-         "LO 1.1.1 para 17", "head_forward_cm", high=6, tolerance=6, unit="cm", views=P),
+         "LO 1.1.1 para 17", "head_forward_cm", high=6, tolerance=6, unit="cm", views=P, detail=2),
 )  # fmt: skip
 SHOULDERS_LEVEL = Rule(
     "shoulders_level", "Shoulders level and back", "kandhe pichhe khinche hue", "LO 1.1.1 para 17",
-    "shoulder_tilt_deg", high=4, tolerance=6, unit="°", views=FB,
+    "shoulder_tilt_deg", high=4, tolerance=6, unit="°", views=FB, detail=1,
 )  # fmt: skip
 
 
@@ -186,15 +193,20 @@ VISHRAM_FEET = (
     Rule("heel_gap_12in", "Heels 12 inches apart", "erhi to erhi 12 inch", "LO 1.1.1 para 21",
          "heel_gap_cm", low=24, high=38, tolerance=10, unit="cm", views=FB),
     Rule("toe_gap_18in", "Toes 18 inches apart", "panja to panja 18 inch", "LO 1.1.1 para 21",
-         "toe_gap_cm", low=38, high=54, tolerance=12, unit="cm", views=F),
+         "toe_gap_cm", low=38, high=54, tolerance=12, unit="cm", views=F, detail=1),
 )  # fmt: skip
 HANDS_BEHIND = Rule(
     "hands_behind_back", "Both hands behind the back", "donon hath pichhe, bayen hath niche dahina upar",
-    "LO 1.1.1 para 22", "wrists_behind_hip_cm", low=7, tolerance=6, unit="cm", views=P,
+    "LO 1.1.1 para 22", "wrists_behind_hip_cm", low=7, tolerance=6, unit="cm", views=P, one_way=True,
 )  # fmt: skip
 HANDS_CLASPED = Rule(
     "hands_clasped_behind", "Hands clasped at the small of the back", "bayen hath niche se dahina hath upar se pakren",
-    "LO 1.1.1 para 21-22", "hands_clasped_behind_cm", high=22, tolerance=12, unit="cm", views=(Facing.BACK,),
+    "LO 1.1.1 para 21-22", "hands_clasped_behind_cm", high=22, tolerance=12, unit="cm", views=(Facing.BACK,), one_way=True,
+)  # fmt: skip
+# From the front the hands are hidden, but hands behind the back draw the wrists up and in.
+HANDS_BEHIND_FRONT = Rule(
+    "hands_behind_front", "Hands behind the back, not at the sides", "donon hath pichhe",
+    "LO 1.1.1 para 22", "hands_behind_front_cm", low=5, tolerance=4, unit="cm", views=F,
 )  # fmt: skip
 
 # --- essential checks ------------------------------------------------------------------
@@ -202,17 +214,17 @@ HANDS_CLASPED = Rule(
 # cadet could pass on what one camera happened to see (e.g. arms only, feet unseen).
 ESSENTIAL: dict[str, tuple[tuple[str, ...], ...]] = {
     "savdhan": (("heels_together",),),
-    "vishram": (("heel_gap_12in",), ("hands_behind_back", "hands_clasped_behind")),
-    "aaram_se": (("heel_gap_12in",), ("hands_behind_back", "hands_clasped_behind")),
+    "vishram": (("heel_gap_12in",), ("hands_behind_back", "hands_clasped_behind", "hands_behind_front")),
+    "aaram_se": (("heel_gap_12in",), ("hands_behind_back", "hands_clasped_behind", "hands_behind_front")),
     "salute": (("salute_hand_at_eyebrow",), ("salute_upper_arm_level",)),
     "dayne_salute": (("salute_hand_at_eyebrow",), ("salute_upper_arm_level",), ("head_to_right",)),
     "bayne_salute": (("salute_hand_at_eyebrow",), ("salute_upper_arm_level",), ("head_to_left",)),
-    "dayne_mudh": (("turn_right",), ("heels_together",)),
-    "bayne_mudh": (("turn_left",), ("heels_together",)),
-    "piche_mudh": (("turn_about",), ("heels_together",)),
+    "dayne_mudh": (("turn_right",), ("heels_together", "feet_together_side")),
+    "bayne_mudh": (("turn_left",), ("heels_together", "feet_together_side")),
+    "piche_mudh": (("turn_about",), ("heels_together", "feet_together_side")),
     "tham": (("halt_from_march",), ("heels_together",)),
-    "tej_chaal": (("cadence",),),
-    "dhire_chaal": (("cadence_slow",),),
+    "tej_chaal": (("paces",), ("arm_swing_forward",)),
+    "dhire_chaal": (("paces",), ("arms_still_slow_march",)),
 }
 
 # --- positions -----------------------------------------------------------------------
@@ -223,11 +235,11 @@ RULES: dict[Position, tuple[Rule, ...]] = {
         *UPRIGHT, SHOULDERS_LEVEL, *NOT_MEASURABLE,
     ),
     Position.VISHRAM: (
-        *VISHRAM_FEET, *KNEES_BRACED, HANDS_BEHIND, HANDS_CLASPED, *UPRIGHT, SHOULDERS_LEVEL,
+        *VISHRAM_FEET, *KNEES_BRACED, HANDS_BEHIND, HANDS_CLASPED, HANDS_BEHIND_FRONT, *UPRIGHT, SHOULDERS_LEVEL,
     ),
     # Aaram Se: upper body may relax, feet must not move (LO 1.1.1 para 22).
     Position.AARAM_SE: (
-        *VISHRAM_FEET, HANDS_BEHIND, HANDS_CLASPED,
+        *VISHRAM_FEET, HANDS_BEHIND, HANDS_CLASPED, HANDS_BEHIND_FRONT,
     ),
     Position.SALUTE: (
         Rule("salute_right_hand", "Salute with the right hand, left arm down", "standard practice",
@@ -235,13 +247,13 @@ RULES: dict[Position, tuple[Rule, ...]] = {
              high=-20, tolerance=15, unit="cm", views=(Facing.FRONT, Facing.BACK, Facing.PROFILE)),
         Rule("salute_upper_arm_level", "Right upper arm level with the shoulder", "standard practice",
              "standard practice (confirm with instructor)", "right_upper_arm_elevation_deg",
-             low=80, high=115, tolerance=20, unit="°", views=FB),
+             low=80, high=145, tolerance=20, unit="°", views=FB),
         Rule("salute_hand_at_eyebrow", "Hand at the right eyebrow", "standard practice",
              "standard practice (confirm with instructor)", "right_wrist_to_eye_cm",
              high=30, tolerance=12, unit="cm", views=(Facing.FRONT, Facing.BACK, Facing.PROFILE)),
         Rule("salute_forearm_angle", "Forearm angled up to the head", "standard practice",
              "standard practice (confirm with instructor)", "right_elbow_angle",
-             low=35, high=80, tolerance=20, unit="°", views=FB),
+             low=35, high=80, tolerance=20, unit="°", views=FB, detail=1),
         *_arm_at_side("left"), HEELS_TOGETHER, *KNEES_BRACED, UPRIGHT[0], UPRIGHT[2],
     ),
 }  # fmt: skip
@@ -257,24 +269,27 @@ def _head(rule_id: str, title: str, low: float = -INF, high: float = INF) -> Rul
 
 # A salute to the side is the front salute with the head and eyes turned that way.
 RULES[Position.SALUTE_RIGHT] = (*RULES[Position.SALUTE], _head("head_to_right", "Head and eyes turned to the right", low=5))
-# Looking left, the instructor holds the right arm higher to reach the brow (127-135° on the footage).
-RULES[Position.SALUTE_LEFT] = (
-    *(replace(r, low=105, high=145) if r.id == "salute_upper_arm_level" else r for r in RULES[Position.SALUTE]),
-    _head("head_to_left", "Head and eyes turned to the left", high=-5),
-)
+RULES[Position.SALUTE_LEFT] = (*RULES[Position.SALUTE], _head("head_to_left", "Head and eyes turned to the left", high=-5))
 RULES[Position.SALUTE] = (*RULES[Position.SALUTE], _head("head_to_front", "Head and eyes to the front", low=-5, high=5))
 
 # Turns and the halt: the movement first (measured in turns.py), then the Savdhan it ends in.
 _FINISH = (HEELS_TOGETHER, *KNEES_BRACED, *_arm_at_side("left"), *_arm_at_side("right"), *UPRIGHT[:2], SHOULDERS_LEVEL)
 
 
+# After a turn the front camera sees him side on: a foot not brought in is then left behind in the picture.
+FEET_TOGETHER_SIDE = Rule(
+    "feet_together_side", "Feet brought together", "erhian mili hui", _STANDARD,
+    "feet_apart_side_cm", high=16, tolerance=10, unit="cm", views=P,
+)  # fmt: skip
+
+
 def _turn(rule_id: str, title: str, instruction: str, low: float, high: float) -> Rule:
     return Rule(rule_id, title, instruction, _STANDARD, "turn_deg", low=low, high=high, tolerance=30, unit="°")
 
 
-RULES[Position.TURN_RIGHT] = (_turn("turn_right", "Turned 90° to the right", "dayne mud", 80, 100), *_FINISH)
-RULES[Position.TURN_LEFT] = (_turn("turn_left", "Turned 90° to the left", "bayne mud", -100, -80), *_FINISH)
-RULES[Position.ABOUT_TURN] = (_turn("turn_about", "Turned right round (180°)", "piche mud", 170, 190), *_FINISH)
+RULES[Position.TURN_RIGHT] = (_turn("turn_right", "Turned 90° to the right", "dayne mud", 80, 100), FEET_TOGETHER_SIDE, *_FINISH)
+RULES[Position.TURN_LEFT] = (_turn("turn_left", "Turned 90° to the left", "bayne mud", -100, -80), FEET_TOGETHER_SIDE, *_FINISH)
+RULES[Position.ABOUT_TURN] = (_turn("turn_about", "Turned right round (180°)", "piche mud", 170, 190), FEET_TOGETHER_SIDE, *_FINISH)
 RULES[Position.THAM] = (
     Rule("halt_from_march", "Halted from the march", "tham", _STANDARD, "march_s", low=0.5, tolerance=0.3, unit="s"),
     Rule("halt_steady", "Stayed still after the halt", "tham", _STANDARD, "still_s", low=1.0, tolerance=0.8, unit="s"),

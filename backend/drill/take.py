@@ -123,16 +123,21 @@ def follow_subject(poses: list[Pose], last_bbox: np.ndarray | None) -> Pose | No
     return best if _match_cost(last_bbox, best) < 1.0 else None
 
 
+MIN_PERSON_SCORE = 0.45  # below this the model sees people in tree trunks and railings
+TRACK_LOST_FRAMES = 30  # ~1 s: someone standing where the cadet was a while ago is not the cadet
+
+
 def main_subject(frames: dict[int, list[Pose]]) -> dict[int, Pose]:
     """Follow every person with IoU tracking and return the dominant one per frame."""
     tracks: list[dict[int, Pose]] = []
     last: list[np.ndarray] = []
+    seen: list[int] = []
     for index in sorted(frames):
         used = set()
-        for pose in _dedupe(frames[index]):
+        for pose in _dedupe([p for p in frames[index] if p.score >= MIN_PERSON_SCORE]):
             best, best_cost = None, 1.0
             for t, box in enumerate(last):
-                if t in used:
+                if t in used or index - seen[t] > TRACK_LOST_FRAMES:
                     continue
                 # Same person if the boxes overlap, or the centres are close relative
                 # to body height (arms moving behind the back change the box a lot).
@@ -142,10 +147,12 @@ def main_subject(frames: dict[int, list[Pose]]) -> dict[int, Pose]:
             if best is None:
                 tracks.append({index: pose})
                 last.append(pose.bbox)
+                seen.append(index)
                 used.add(len(tracks) - 1)
             else:
                 tracks[best][index] = pose
                 last[best] = pose.bbox
+                seen[best] = index
                 used.add(best)
     if not tracks:
         return {}
@@ -156,7 +163,7 @@ def main_subject(frames: dict[int, list[Pose]]) -> dict[int, Pose]:
     # A hand-held camera that is moved makes the subject jump, splitting the track.
     # Pieces that never appear at the same time as the subject and are a similar
     # size are the same person; a bystander appears alongside the subject.
-    for tr in sorted(tracks, key=len, reverse=True):
+    for tr in sorted(tracks, key=lambda tr: len(tr) * size(tr), reverse=True):  # the cadet before a smaller passer-by
         if tr is subject or size(tr) < 0.6 * main_size:
             continue
         if len(tr.keys() & subject.keys()) <= 3:

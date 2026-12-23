@@ -66,6 +66,10 @@ PASS_MARK = 80.0
 # been judged; otherwise a cadet could "pass" on the one or two checks a
 # camera happened to see.
 MIN_COVERAGE = 0.5
+# After a turn he stands side on or with his back to a camera, which hides several checks.
+MIN_COVERAGE_TURN = 0.3
+HEAD_TURNED_CM = 5.0
+HEAD_FRONT_CM = 2.5
 
 
 def compatible(commanded: Position | None, detected: Position | None) -> bool:
@@ -96,7 +100,10 @@ class PositionResult:
     @property
     def coverage(self) -> float:
         """Share of camera-measurable checks that were actually judged."""
-        measurable = [r for r in self.rules if r.status != "not_measurable"]
+        judged = {r.rule.id for r in self.rules if r.score is not None}
+        # e.g. hands behind the back: one of the three checks is enough, whichever camera saw it
+        spare = {i for group in ESSENTIAL.get(self.position.value, ()) if judged & set(group) for i in set(group) - judged}
+        measurable = [r for r in self.rules if r.status != "not_measurable" and r.rule.id not in spare]
         if not measurable:
             return 0.0
         return sum(r.score is not None for r in measurable) / len(measurable)
@@ -126,7 +133,10 @@ class PositionResult:
             return "WRONG POSITION"
         if any(r.status == "fail" for r in self.rules) or self.score < PASS_MARK:
             return "NEEDS WORK"
-        if self.coverage < MIN_COVERAGE or self.missing_essentials:
+        from backend.drill.rules import TURN_ANGLES
+
+        needed = MIN_COVERAGE_TURN if self.position in TURN_ANGLES else MIN_COVERAGE
+        if self.coverage < needed or self.missing_essentials:
             return "INCOMPLETE"
         return "PASS"
 
@@ -141,8 +151,8 @@ class PositionResult:
 def _motion(a: Pose, b: Pose) -> float:
     """Keypoint movement between two poses, as a fraction of body height.
 
-    The 85th percentile, not the median: raising one arm into a salute moves
-    only two or three joints, and must still count as movement.
+    The 85th percentile, not the median: a few joints are enough. One arm can still
+    move unnoticed (4 of 26 joints), so find_holds also splits where a hand goes up or down.
     """
     if a.schema != b.schema:
         return float("inf")
@@ -183,6 +193,19 @@ def _smoothed(obs: list[Observation], radius: int = 2) -> list[Pose]:
     return out
 
 
+def _hand_up_bins(observations: list[Observation], bin_s: float) -> dict[int, bool]:
+    """Is a hand above the shoulder, per time bin (majority of what the cameras saw)?"""
+    votes: dict[int, list[bool]] = defaultdict(list)
+    for o in observations:
+        p = o.pose
+        seen = [p.xy(f"{s}_wrist")[1] < p.xy(f"{s}_shoulder")[1] for s in ("left", "right") if p.has(f"{s}_wrist", f"{s}_shoulder")]
+        if seen:
+            votes[int(o.t / bin_s)].append(any(seen))
+    raw = {k: sum(v) * 2 > len(v) for k, v in votes.items()}
+    # one odd bin between two that agree is the pose model slipping, not a salute
+    return {k: raw[k - 1] if k - 1 in raw and raw.get(k + 1) == raw[k - 1] else up for k, up in raw.items()}
+
+
 def find_holds(
     observations: list[Observation],
     min_hold_s: float = 0.6,
@@ -216,10 +239,12 @@ def find_holds(
     if not bins:
         return []
     still_bins = sorted(k for k, rates in bins.items() if np.median(rates) <= still_per_s)
+    hand_up = _hand_up_bins(observations, bin_s)
     holds: list[Hold] = []
     run: list[int] = []
     for k in still_bins + [None]:
-        if k is not None and run and k - run[-1] <= 2:  # tolerate a one-bin blip
+        same_hand = k is None or not run or hand_up.get(k, False) == hand_up.get(run[-1], False)
+        if k is not None and run and k - run[-1] <= 2 and same_hand:  # tolerate a one-bin blip
             run.append(k)
             continue
         if run:
@@ -281,13 +306,32 @@ def recognise(values) -> Position | None:
             return Position.SALUTE
     behind = _median_any(values, "wrists_behind_hip_cm")
     gap = _median_any(values, "ankle_gap_cm")
-    if gap is not None and gap > 22:
-        return Position.VISHRAM
-    if behind is not None and behind >= 7:
-        return Position.VISHRAM
-    if gap is not None or behind is not None:
-        return Position.SAVDHAN
-    return None
+    if gap is not None:
+        return Position.VISHRAM if gap > 22 else Position.SAVDHAN
+    # From the side alone, hands clearly behind mean Vishram; hands not seen behind prove nothing.
+    return Position.VISHRAM if behind is not None and behind >= 7 else None
+
+
+def _head_turn(observations: list[Observation], start: float, end: float, hold_start: float) -> tuple[float | None, bool]:
+    """(strongest head turn held for a moment, was the arm seen going up?), towards his right (+).
+
+    Once the hand is at the brow it hides part of the face and the pose model draws the
+    face straight ahead; the turn is plain while the arm is still rising.
+    """
+    by_view: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    for o in observations:
+        if start <= o.t <= end and (v := compute(o.pose).get("head_turn_right_cm")) is not None:
+            by_view[o.view].append((o.t, v))
+    if not by_view:
+        return None, False
+    best, rise = None, False
+    for pairs in by_view.values():
+        rise = rise or sum(t < hold_start for t, _ in pairs) >= 4
+        for t, _ in pairs:
+            near = [v for u, v in pairs if abs(u - t) <= 0.1]
+            if len(near) >= 3 and (best is None or abs(np.median(near)) > abs(best)):
+                best = float(np.median(near))
+    return best, rise
 
 
 # ------------------------------------------------------------------- evaluation
@@ -317,6 +361,9 @@ def evaluate_hold(
             value = float(samples[order[np.searchsorted(cumulative, cumulative[-1] / 2)]])
         else:
             value = float(np.median(samples))
+        if rule.one_way and rule.status(value) != "pass":
+            results.append(RuleResult(rule, "not_evaluable", None, None, None))
+            continue
         score = rule.score(value)
         status = rule.status(value)
         results.append(RuleResult(rule, status, round(score, 1), value, chosen.value, len(samples), getattr(samples, "quality", None)))
@@ -347,9 +394,20 @@ def evaluate(
 
         return evaluate_march(observations, expected, height_cm, paces_per_min)
     out = []
+    last_salute = float("-inf")
     for hold in find_holds(observations):
         values = _medians(hold.observations, height_cm)
         detected = recognise(values)
+        if detected in SALUTES:
+            turn, rise = _head_turn(observations, max(last_salute, hold.start - 0.8), hold.end, hold.start)
+            if turn is not None:
+                clear = abs(turn) >= HEAD_TURNED_CM or (rise and abs(turn) <= HEAD_FRONT_CM)
+                if not clear and expected != Position.SALUTE:
+                    values.pop("head_turn_right_cm", None)  # too weak to say which way he looked
+                else:
+                    values["head_turn_right_cm"] = {Facing.FRONT: [turn] * MIN_FRAMES_PER_RULE}
+                detected = recognise(values)
+            last_salute = hold.end
         if detected == Position.SALUTE and expected in SALUTES and "head_turn_right_cm" not in values:
             detected = None  # no camera saw which way the head was: not a wrong position
         target = expected or detected
@@ -373,11 +431,24 @@ def main_result(results: list[PositionResult], expected: Position | None) -> Pos
     if not results:
         return None
     matching = [r for r in results if expected is None or (r.detected is not None and compatible(expected, r.detected))]
-    return max(matching or results, key=lambda r: r.hold.duration)
+    unclear = [r for r in results if r.detected is None]  # rather "not seen" than a stance before or after it
+    return max(matching or unclear or results, key=lambda r: r.hold.duration)
+
+
+def _hand_up(result: PositionResult) -> bool:
+    return any(_hand_up_bins(result.hold.observations, 0.1).values())
 
 
 def judge_window(observations: list, expected, height_cm: float, paces_per_min: float):
     """The result for a stretch of live footage. A plain function so it can run in another process:
     scoring is pure Python, and in a thread it would stall the camera threads for ~0.1 s each time."""
+    from backend.drill.rules import SALUTES
+
     result = main_result(evaluate(observations, expected, height_cm, paces_per_min), expected)
+    if result is not None and expected in SALUTES:
+        if result.detected not in (*SALUTES, None) or not _hand_up(result):
+            return None  # standing before or after the salute is not a wrong salute
+        cut = result.hold.start - observations[0].t < 0.3
+        if cut and result.missing_essentials:
+            return None  # the start of this salute has already slid out of the window
     return result if result is None or result.complete else None  # still waiting for the turn or halt
