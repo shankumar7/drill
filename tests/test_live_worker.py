@@ -60,8 +60,10 @@ def test_an_answer_from_before_a_camera_dropped_out_is_not_shown(tmp_path, monke
     from desktop.settings import Settings
     from tests.test_drill_rules import front
 
-    def run(offline: range) -> list:
+    def run(offline: range, doubt: range = range(0), wrong_at: int = -1) -> list:
         now, answers, shown = [0.0], [], []
+        lock = SimpleNamespace(select=lambda _v, _i, found, _t: found[0], status=lambda: "", in_doubt=lambda _t: tick.step in doubt,
+                               take_wrong=lambda: {"front": 0.0} if tick.step == wrong_at else {})
 
         class Sync:
             def submit(self, fn, *args):
@@ -79,7 +81,7 @@ def test_an_answer_from_before_a_camera_dropped_out_is_not_shown(tmp_path, monke
 
         source = SimpleNamespace(online=True, close=lambda: None)
         source.latest = lambda: SimpleNamespace(image=np.zeros((700, 600, 3), np.uint8), timestamp=now[0]) if source.online else None
-        worker = workers.LiveWorker({"front": "0"}, Position.SAVDHAN, 172, Settings(lock_target=False))
+        worker = workers.LiveWorker({"front": "0"}, Position.SAVDHAN, 172, Settings(lock_target=bool(doubt) or wrong_at > 0))
 
         class Tick:
             step = 0
@@ -98,7 +100,8 @@ def test_an_answer_from_before_a_camera_dropped_out_is_not_shown(tmp_path, monke
 
             set = clear
 
-        worker._wake = Tick()
+        worker._wake = tick = Tick()
+        worker._make_lock = lambda: lock
         worker.result.connect(shown.append)
         monkeypatch.setattr(workers, "time", SimpleNamespace(monotonic=lambda: now[0]))
         monkeypatch.setattr(workers, "get_estimator", lambda _s: lambda _image: [front()])
@@ -110,3 +113,7 @@ def test_an_answer_from_before_a_camera_dropped_out_is_not_shown(tmp_path, monke
 
     assert "the old answer" in run(range(0))
     assert "the old answer" not in run(range(26, 40))
+    # and none is shown while it is unsure who is followed, or once it was somebody else
+    assert "the old answer" in run(range(0), doubt=range(30, 52))
+    assert "the old answer" not in run(range(0), doubt=range(30, 90))
+    assert "the old answer" not in run(range(0), wrong_at=40)

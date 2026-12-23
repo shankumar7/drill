@@ -66,6 +66,7 @@ class _View:
     last_sig: dict | None = None  # body in the previous picture: a sudden change means another person
     trusted: bool = False  # followed without a break or a mix-up since his face was last recognised
     doubt_t: float | None = None  # since when this may be somebody else
+    jumped: bool = False  # his body changed from one picture to the next, and no check has cleared it yet
     floor_face_t: float = -1e9  # last look at the face of the person standing on his spot
     floor_ok_t: float = -1e9  # since when the floor position alone has been believed
     floor_bad_t: float = -1e9  # the person on his spot turned out to be somebody else
@@ -175,7 +176,8 @@ class TargetLock:
     def in_doubt(self, t: float) -> bool:
         """Some camera may be following somebody else right now: nothing should be judged until it is settled."""
         with self._mutex:
-            return any(v.doubt_t is not None and v.last_bbox is not None and t - v.last_t < REACQUIRE_GAP_S for v in self.views.values())
+            # one odd check alone is usually a raised knee or a stamp, so two signs are needed
+            return any(v.doubts + v.jumped >= 2 and v.last_bbox is not None and t - v.last_t < REACQUIRE_GAP_S for v in self.views.values())
 
     def take_wrong(self) -> dict[str, float]:
         """Cameras found to have followed somebody else, and since when: what they saw from then on is not his."""
@@ -187,7 +189,7 @@ class TargetLock:
         if since is not None:
             self._wrong[view] = min(since, self._wrong.get(view, since))
         st.last_bbox, st.mode, st.doubts, st.doubt_t = None, "searching", 0, None
-        st.last_sig, st.trusted = None, False
+        st.last_sig, st.trusted, st.jumped = None, False, False
         st.anchor_t, st.fix = -1e9, None
 
     def _watch(self, st: _View, pose: Pose, alone: bool, t: float) -> dict:
@@ -200,6 +202,8 @@ class TargetLock:
             if same is not None and same < BODY_KEEP:  # a turning man changes little from one picture to the next
                 st.trusted = False
                 st.doubt_t = t if st.doubt_t is None else st.doubt_t
+                if not st.jumped:
+                    st.jumped, st.verified_t = True, -1e9  # check him now, not in half a second
         if np.isfinite(sig["ratios"]).sum() >= 8:
             st.last_sig = sig
         return sig
@@ -329,7 +333,7 @@ class TargetLock:
                     if len(cands) == 1 and st.doubt_t is None and t - st.learned_t > 0.5:
                         st.learned_t = t
                         self._learn(view, None, sig)
-                    st.doubt_t, st.doubts = None, 0  # where he stands settles it
+                    st.doubt_t, st.doubts, st.jumped = None, 0, False  # where he stands settles it
                     return pose
                 if settled:
                     st.last_bbox, st.mode = None, "searching"
@@ -370,7 +374,7 @@ class TargetLock:
         if sim is not None:
             if sim < FACE_KEEP:
                 return False
-            st.verified_t, st.mode, st.doubts, st.doubt_t = t, "face", 0, None
+            st.verified_t, st.mode, st.doubts, st.doubt_t, st.jumped = t, "face", 0, None, False
             if sim >= FACE_ACCEPT:
                 st.face_t = st.anchor_t = t
                 st.trusted = True
@@ -382,7 +386,7 @@ class TargetLock:
             st.doubts += 1
             st.doubt_t = t if st.doubt_t is None else st.doubt_t
         else:
-            st.doubts, st.doubt_t = 0, None
+            st.doubts, st.doubt_t, st.jumped = 0, None, False
         if st.doubts >= BODY_DOUBTS:
             return False
         st.verified_t = t - VERIFY_S * 0.5  # no face: check again soon, but do not stall
@@ -411,7 +415,7 @@ class TargetLock:
         st.last_bbox, st.last_t, st.verified_t, st.mode = pose.bbox.copy(), t, t, kind
         if kind != "face":
             st.anchor_t = -1e9  # found by body only: not sure enough to tell other cameras where he is
-        st.last_sig, st.doubts, st.doubt_t = sig, 0, None
+        st.last_sig, st.doubts, st.doubt_t, st.jumped = sig, 0, None, False
         if kind == "face":
             st.trusted = True
             st.face_t = st.anchor_t = t
