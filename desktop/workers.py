@@ -273,6 +273,7 @@ class LiveWorker(QThread):
                     faults[key] = time.monotonic()
                     logging.getLogger(__name__).exception("Live mode: %s failed (%s); carrying on", what, view or "all")
 
+            breaks: dict[str, int] = {}  # view -> how often its picture of the cadet was interrupted
             running: dict[str, tuple] = {}  # view -> (frame, future): each camera goes at its own pace
             outbox: dict[str, tuple] = {}  # newest result per camera, waiting for the window
             seen_sizes: dict[str, tuple] = {}  # view -> (picture shape, calibration)
@@ -293,7 +294,11 @@ class LiveWorker(QThread):
                     keep_from = time.monotonic() - start - self._keep_s
                     history = deque(o for o in history if self._keep_s and o.t >= keep_from)
                     judged_once = None
-                    pending, last_eval = None, 0.0  # an answer still being worked out is stale
+                    # An answer still being worked out is stale (its generation is old). Wait for it if
+                    # it has started: several at once would only queue up in the one scoring process.
+                    if pending is not None and pending.cancel():
+                        pending = None
+                    last_eval = 0.0
 
                 done = [view for view, (_, future) in running.items() if future.done()]
                 for view in done:
@@ -347,16 +352,26 @@ class LiveWorker(QThread):
                     self.status.emit(text)
                 now = time.monotonic() - start
                 offline = {view for view, src in sources.items() if not src.online}
+                for view in offline:
+                    breaks[view] = breaks.get(view, 0) + 1
+                if lock is not None:
+                    for view, since in lock.take_wrong().items():  # it had been following somebody else
+                        history = deque(o for o in history if o.view != view or o.t < since)
+                        breaks[view] = breaks.get(view, 0) + 1
+                doubt = lock is not None and lock.in_doubt(now)  # is it still him? then judge nothing yet
                 window = self.ONCE_WINDOW_S if self.position in ONCE else self.WINDOW_S
                 if history:
+                    views = {o.view for o in history}
                     history = recent_history(history, now, window, offline)
+                    for view in views - {o.view for o in history}:
+                        breaks[view] = breaks.get(view, 0) + 1
                     if not history:
                         self.advice.emit([])
                         self.result.emit(None)
-                if pending is not None and pending.done():
+                if pending is not None and pending.done() and not doubt:
                     try:
                         value, hints = pending.result()
-                        if judged == self._generation and history and judged_views <= {o.view for o in history}:  # not asked for under an earlier drill or cadet
+                        if judged == self._generation and history and all(breaks.get(v, 0) == n for v, n in judged_views.items()):  # not asked for under an earlier drill or cadet
                             self.advice.emit(hints)
                             self.result.emit(value)
                             if value is not None and self.position in ONCE:
@@ -365,10 +380,10 @@ class LiveWorker(QThread):
                         fault("scoring")
                     finally:
                         pending = None
-                if pending is None and judged_once != self._generation and now - last_eval >= self.EVAL_EVERY_S and history:
+                if pending is None and not doubt and judged_once != self._generation and now - last_eval >= self.EVAL_EVERY_S and history:
                     last_eval = now
                     judged = self._generation
-                    judged_views = {o.view for o in history}
+                    judged_views = {o.view: breaks.get(o.view, 0) for o in history}
                     args = (list(history), self.position, self.height_cm, self.settings.paces_per_min)
                     try:
                         pending = judge.submit(judge_with_advice, *args)

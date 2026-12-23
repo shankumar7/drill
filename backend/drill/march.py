@@ -50,7 +50,7 @@ PACES = Rule(
 # Height of the swinging hand between hip (0) and shoulder (100), so any camera can judge it.
 ARM_SWING = Rule(
     "arm_swing_forward", "Arm swings forward to shoulder height", "dahina baju aage kandhe ki line mein",
-    "LO 1.1.4 para 6", "arm_lift_pct", low=60, tolerance=30, unit="%",
+    "LO 1.1.4 para 6", "arm_swing_pct", low=60, tolerance=30, unit="%",
 )  # fmt: skip
 SLOW_ARMS = Rule(
     "arms_still_slow_march", "Arms steady at the sides", "baki position savdhan", "LO 1.1.4 para 14",
@@ -155,6 +155,7 @@ def _stride_period(s: np.ndarray, min_s: float = 0.7, max_s: float = 2.2) -> tup
 def paces_seen(obs: list[Observation]) -> int:
     """Paces one camera saw: each time his feet part and close again."""
     count, apart = 0, False
+    feet = {True: 0, False: 0}  # from in front: how often each foot was the higher one
     for o in obs:
         p = o.pose
         if p.height_px <= 0 or not p.has("left_ankle", "right_ankle"):
@@ -164,9 +165,13 @@ def paces_seen(obs: list[Observation]) -> int:
         wide, close = (0.16, 0.09) if axis == 0 else (0.05, 0.025)
         if not apart and gap > wide:
             count, apart = count + 1, True
+            if axis == 1:
+                feet[bool(p.xy("left_ankle")[1] < p.xy("right_ankle")[1])] += 1
         elif apart and gap < close:
             apart = False
-    return count
+    # the same foot lifted again and again is not marching: feet take turns
+    seen_from_front = sum(feet.values())
+    return count - seen_from_front + min(seen_from_front, 2 * min(feet.values()) + 1)
 
 
 def arm_lift(obs: list[Observation]) -> float | None:
@@ -183,6 +188,31 @@ def arm_lift(obs: list[Observation]) -> float | None:
         if up:
             lifts.append(max(up))
     return float(np.percentile(lifts, 90)) if len(lifts) >= 10 else None
+
+
+MIN_SWING_PCT = 20.0
+
+
+def arm_swing(obs: list[Observation]) -> float | None:
+    """Like arm_lift, but only for arms that go up and down: a hand held up is not a swinging arm."""
+    sides: dict[str, list[float]] = defaultdict(list)
+    for o in obs:
+        p = o.pose
+        for side in ("left", "right"):
+            if p.has(f"{side}_shoulder", f"{side}_hip", f"{side}_wrist"):
+                hip, shoulder = p.xy(f"{side}_hip")[1], p.xy(f"{side}_shoulder")[1]
+                if hip - shoulder > 1:
+                    sides[side].append(100 * (hip - p.xy(f"{side}_wrist")[1]) / (hip - shoulder))
+    ranges = {s: float(np.subtract(*np.percentile(v, (95, 5)))) for s, v in sides.items() if len(v) >= 10}
+    if not ranges:
+        return None
+    swinging = {s for s, r in ranges.items() if r >= MIN_SWING_PCT}
+    if not swinging:
+        return max(ranges.values())
+    if swinging == set(sides):
+        return arm_lift(obs)
+    lifts = [v for s in swinging for v in sides[s]]
+    return float(np.percentile(lifts, 90))
 
 
 def march_features(segment: Hold, height_cm: float = DEFAULT_HEIGHT_CM) -> dict[str, dict[Facing, list[float]]]:
@@ -217,6 +247,8 @@ def march_features(segment: Hold, height_cm: float = DEFAULT_HEIGHT_CM) -> dict[
         values["paces_seen"][view] = [paces_seen(seen)]
         if lift is not None:
             values["arm_lift_pct"][view] = [lift]
+        if (swing := arm_swing(seen)) is not None:
+            values["arm_swing_pct"][view] = [swing]
     if best is not None:
         for view in (Facing.FRONT, Facing.BACK, Facing.PROFILE):
             values["cadence_per_min"][view] = [best[1]] * 10 if view == best[2] else []
@@ -248,6 +280,7 @@ def evaluate_march(
         first = lambda name: next((v[0] for v in values.get(name, {}).values() if v), None)  # noqa: E731
         lift, detected = first("arm_lift_pct"), None
         if lift is not None and (first("paces_seen") or 0) >= PACES.low:
-            detected = Position.TEJ_CHAAL if lift >= 50 else Position.DHIRE_CHAAL if lift <= 40 else None
+            swing = first("arm_swing_pct")
+            detected = Position.TEJ_CHAAL if swing is not None and swing >= 50 else Position.DHIRE_CHAAL if lift <= 40 else None
         out.append(PositionResult(movement, segment, detected, results, commanded=movement))
     return out

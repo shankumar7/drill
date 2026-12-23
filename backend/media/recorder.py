@@ -192,7 +192,7 @@ class _CameraThread:
             if frame.shape[0] != self.stats.height or frame.shape[1] != self.stats.width:
                 frame = cv2.resize(frame, (self.stats.width, self.stats.height))
             with self.lock:
-                self.latest = frame
+                before, self.latest = self.latest, frame
                 if self.writer is not None:
                     t = now - self.t0
                     try:
@@ -208,7 +208,8 @@ class _CameraThread:
                     target = int(t * self.fps) + 1
                     self.stats.repeated += max(0, target - self.stats.written - 1)
                     while self.stats.written < target:
-                        self.writer.write(frame)
+                        # a gap shows the picture from before it, never one that had not happened yet
+                        self.writer.write(frame if self.stats.written == target - 1 or before is None else before)
                         self.stats.written += 1
 
     def preview(self) -> np.ndarray | None:

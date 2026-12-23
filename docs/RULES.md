@@ -150,6 +150,20 @@ Checked against videos of seven cadets and three soldiers. The limits were adjus
 - **Shaking camera**: a back-and-forth shift of the whole body is left out when deciding whether he stands still. A steady drift still counts as moving.
 - **The right person**: a much smaller or larger person in the same spot is never taken for the cadet, someone already standing beside him cannot become him, and a thin strip of a person at the picture's edge is ignored. Live, one distorted moment (a raised knee, a side-on face) no longer drops the lock.
 
+### Wrong passes closed · 23 December 2026
+
+Found on the cadets' videos and in an outside code review. No correct drill in the videos lost its pass; the videos are the ones the limits were set on, so new cadets are the real test.
+
+- **Both feet on the ground** is a new defining check, seen from the front or back: one ankle more than 6.5 cm lower than the other fails. Correct cadets measured up to 4 cm; men stopped in mid-step 7–15 cm. A foot only slightly forward (under about 5 cm in the picture) is still missed from the front.
+- **Turns**: nothing is measured across a march, so walking past and stopping is not a turn. Going 35° or more too far for 0.3 s before coming back fails, when he ends facing the camera or with his back to it. A raised foot is not "feet together".
+- **Salute to the front** needs a camera that saw which way the head was. A glance that ended before the arm went up does not count, and the camera that sees him most squarely decides.
+- **Vishram**: feet 16–19.5 cm apart with the hands behind the back is a narrow Vishram, not Savdhan. If the side camera sees both hands in front of him, the front camera's guess about the hands is not used.
+- **Tej Chaal** needs an arm that swings up and down, not one held up. The same foot lifted again and again is not marching.
+- **Shaking camera**: a clear sway (over 0.1 body heights a second) is forgiven only if the feet move with the body.
+- **Two cameras** judge one position together only if they saw it at the same time.
+- **The right person**: live, nothing is judged or learned while it is unclear whether it is still the cadet, and what a camera saw of somebody else is thrown away. A face that does not match overrules the floor position. In a recording, a man of another build is not joined to the cadet's track.
+- **Stalled camera**: repeated pictures in a recording are not scored.
+
 ## Evidence handling · 17 December 2026
 
 No numerical target or tolerance changed. Minimum support stays at four frames, now from a single physical camera and facing. Previously all cameras with that facing were pooled and the first allowed facing won. Now the strongest eligible view supplies a confidence-weighted median. Evidence quality combines coverage and available pose confidence. It is not a calibrated likelihood of passing.

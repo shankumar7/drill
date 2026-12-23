@@ -2,10 +2,10 @@
 
 import numpy as np
 
-from backend.drill.evaluator import evaluate, find_holds, judge_window, main_result
+from backend.drill.evaluator import Observation, evaluate, find_holds, judge_window, main_result
 from backend.drill.features import Facing, facing
 from backend.drill.rules import FEET_30, HEELS_TOGETHER, RULES, Position
-from backend.drill.take import _match_cost, cut_off, main_subject
+from backend.drill.take import _match_cost, cut_off, main_subject, stalled_frames
 from backend.pose.skeleton import Pose
 from tests.test_drill_rules import CM, front, hold, profile, statuses
 from tests.test_drills_12 import held, turned_away
@@ -146,3 +146,146 @@ def test_a_shaking_camera_does_not_hide_that_he_stands_still():
         p.keypoints[:, 0] += 2 * CM * np.sin(i / 2)
         obs += held(p, i / 20, 0.05)
     assert max(h.duration for h in find_holds(obs)) >= 1.5
+
+
+# ---------------------------------------------------------------- wrong passes
+
+
+def moved(pose: Pose, joint: str, dx_cm: float = 0, dy_cm: float = 0) -> Pose:
+    k = pose.keypoints.copy()
+    k[pose._index[joint], :2] += (dx_cm * CM, dy_cm * CM)
+    return Pose(k, pose.schema, pose.bbox, pose.score)
+
+
+def walk(frames: int, change) -> list:
+    return [Observation(i / 20, "front", change(i)) for i in range(frames)]
+
+
+def stepping(i: int, one_foot: bool = False) -> Pose:
+    foot = "left_ankle" if one_foot or i % 40 < 20 else "right_ankle"
+    p = moved(front(), foot, dy_cm=-20 * abs(np.sin(np.pi * i / 20)))
+    p.keypoints[:, 0] += 4 * i
+    return p
+
+
+def test_savdhan_with_a_foot_forward_or_raised_fails():
+    for lower in (9, -30):
+        [result] = evaluate(held(moved(front(), "left_ankle", dy_cm=lower), 0, 2), Position.SAVDHAN)
+        assert statuses(result)["feet_level"] == "fail" and result.verdict == "NEEDS WORK"
+    [good] = evaluate(held(moved(front(), "left_ankle", dy_cm=4), 0, 2), Position.SAVDHAN)
+    assert good.verdict == "PASS"
+
+
+def test_not_seeing_the_feet_from_the_front_costs_nothing():
+    [result] = evaluate(held(profile(), 0, 2, "side"), Position.THAM) or [None]
+    before = result.coverage
+    result.rules = [r for r in result.rules if r.rule.id != "feet_level"]
+    assert result.coverage == before
+
+
+def test_walking_past_and_stopping_is_not_a_turn():
+    obs = []
+    for i in range(60):
+        p = profile()
+        p.keypoints[:, 0] -= 10 * i
+        if i < 8:  # the first pace twists the shoulders: for a moment he seems to face elsewhere
+            p.xy("left_shoulder")[0] -= 80
+        obs.append(Observation(i / 20, "side", p))
+    end = profile()
+    end.keypoints[:, 0] -= 600
+    for turn in (Position.TURN_LEFT, Position.TURN_RIGHT, Position.ABOUT_TURN):
+        assert judge_window(obs + held(end, 3, 2, "side"), turn, 172, 120) is None
+
+
+def test_turning_too_far_and_coming_back_fails():
+    def at(degrees: float) -> Pose:
+        p, a = front(), np.radians(degrees)
+        for joint in ("shoulder", "hip"):
+            for side in ("left", "right"):
+                x = p.xy(f"{side}_{joint}")
+                x[0] = 300 + (x[0] - 300) * np.cos(a)
+        p.xy("nose")[0] = 300 - 12 * CM * np.sin(a)
+        return p
+
+    def turn(extra: float) -> list:
+        angles = [270] * 20 + list(np.linspace(270, 360 + extra, 10)) + [360 + extra] * 10 + list(np.linspace(360 + extra, 360, 6)) + [360] * 40
+        return [Observation(i / 20, "front", at(a)) for i, a in enumerate(angles)]
+
+    assert main_result(evaluate(turn(0), Position.TURN_RIGHT), Position.TURN_RIGHT).verdict == "PASS"
+    far = main_result(evaluate(turn(55), Position.TURN_RIGHT), Position.TURN_RIGHT)
+    assert far.verdict == "NEEDS WORK" and far.rules[0].value > 120
+
+
+def test_a_raised_foot_does_not_finish_a_turn():
+    up = moved(moved(profile(), "left_ankle", dy_cm=-34), "left_knee", dy_cm=-34)
+    assert judge_window(held(front(), 0, 1) + held(up, 1.4, 0.8), Position.TURN_RIGHT, 172, 120) is None
+
+
+def test_swaying_on_fixed_feet_is_not_standing_still():
+    def sway(i: int) -> Pose:
+        p = front()
+        p.keypoints[:15, 0] += 20 * np.sin(i * np.pi / 10)
+        return p
+
+    assert find_holds(walk(80, sway)) == []
+
+
+def test_two_glimpses_at_different_moments_are_not_one_vishram():
+    side = held(profile(hands_behind=True), 0, 0.8, "side")
+    obs = side + held(front(ankle_gap_cm=31, wrists_behind=True), 0.8, 0.8)
+    assert judge_window(obs, Position.VISHRAM, 172, 120).verdict == "INCOMPLETE"
+
+
+def test_a_hand_held_up_is_not_a_swinging_arm():
+    def hand_up(i: int) -> Pose:
+        return moved(stepping(i), "right_wrist", dy_cm=-55)
+
+    def swinging(i: int) -> Pose:
+        return moved(stepping(i), "right_wrist", dy_cm=-55 * max(0.0, np.sin(np.pi * i / 20)))
+
+    assert judge_window(walk(100, hand_up), Position.TEJ_CHAAL, 172, 120).verdict == "NEEDS WORK"
+    assert judge_window(walk(100, swinging), Position.TEJ_CHAAL, 172, 120).verdict == "PASS"
+
+
+def test_lifting_one_foot_again_and_again_is_not_a_march():
+    end = front()
+    end.keypoints[:, 0] += 400
+    still = held(end, 5, 2)
+    assert judge_window(walk(100, stepping) + still, Position.THAM, 172, 120).verdict == "PASS"
+    assert judge_window(walk(100, lambda i: stepping(i, one_foot=True)) + still, Position.THAM, 172, 120) is None
+
+
+def test_a_front_salute_needs_the_head_to_be_seen():
+    p = front(salute=True)
+    p.keypoints[p._index["nose"], 2] = 0
+    [result] = evaluate(held(p, 0, 2), Position.SALUTE)
+    assert result.verdict == "INCOMPLETE" and "salute_hand_at_eyebrow" not in result.missing_essentials
+
+
+def test_a_glance_before_the_salute_does_not_change_it():
+    obs = held(front(), 0, 0.4) + held(looking(front(), 10), 0.4, 0.35) + held(front(), 0.75, 0.45) + held(front(salute=True), 1.2, 1.5)
+    assert judge_window(obs, Position.SALUTE, 172, 120).verdict == "PASS"
+    assert judge_window(obs, Position.SALUTE_RIGHT, 172, 120).verdict == "WRONG POSITION"
+
+
+def test_a_narrow_vishram_is_known_by_the_hands():
+    [result] = evaluate(hold(front(ankle_gap_cm=17, wrists_behind=True), profile(hands_behind=True)), Position.VISHRAM)
+    assert result.detected == Position.VISHRAM and result.verdict == "PASS"
+    [still] = evaluate(hold(front(ankle_gap_cm=17), profile()), Position.SAVDHAN)
+    assert still.detected == Position.SAVDHAN
+
+
+def test_hands_seen_in_front_are_not_behind_the_back():
+    ahead, side = front(ankle_gap_cm=31, wrists_behind=True), profile()
+    for wrist in ("left_wrist", "right_wrist"):
+        ahead, side = moved(ahead, wrist, dy_cm=-10), moved(side, wrist, -16, -10)
+    [result] = evaluate(hold(ahead, side), Position.VISHRAM)
+    assert result.verdict == "INCOMPLETE" and "hands_behind_back" in result.missing_essentials
+
+
+def test_repeated_pictures_of_a_stalled_camera_are_not_scored(tmp_path):
+    log = tmp_path / "front_frames.csv"
+    log.write_text("frame,capture_time_s\n0,0.0\n1,0.0333\n2,0.9\n3,0.9333\n", encoding="utf-8")
+    dropped = stalled_frames(log, 30, 29)
+    assert set(range(2, 26)) <= dropped and not dropped & {0, 27, 28}
+    assert stalled_frames(tmp_path / "none.csv", 30, 29) == set()

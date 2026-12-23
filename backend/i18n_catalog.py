@@ -556,6 +556,7 @@ CATALOG: dict[str, tuple[str, str]] = {
     "Forearm angled up to the head": ("कलाई सिर की ओर तिरछी", "Kalai sir ki taraf tirchhi"),
     "Arm swings forward to shoulder height": ("बाज़ू आगे कंधे की ऊँचाई तक", "Baju aage kandhe ki unchai tak"),
     "Marching in clear paces": ("साफ़ कदमों से चलना", "Saaf kadmon se chalna"),
+    "Both feet on the ground, side by side": ("दोनों पैर ज़मीन पर, साथ-साथ", "Dono pair zameen par, saath-saath"),
     "Feet brought together": ("पैर मिले हुए", "Pair mile hue"),
     "Hands behind the back, not at the sides": ("हाथ पीछे, बगल में नहीं", "Haath peeche, bagal mein nahi"),
     "paces": ("कदम", "kadam"),

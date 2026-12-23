@@ -150,6 +150,12 @@ HEELS_TOGETHER = Rule(
     "heels_together", "Heels together", "donon erhian mili hui", "LO 1.1.1 para 17",
     "heel_gap_cm", high=14, tolerance=8, unit="cm", views=FB,
 )  # fmt: skip
+# From the front a foot left forward or in the air shows as one ankle lower than the other
+# (correct cadets: up to 4 cm, stopped in mid-step: 7-15 cm).
+FEET_LEVEL = Rule(
+    "feet_level", "Both feet on the ground, side by side", "donon erhian mili hui", "LO 1.1.1 para 17",
+    "feet_level_cm", high=5, tolerance=3, unit="cm", views=FB,
+)  # fmt: skip
 FEET_30 = Rule(
     "feet_30_degrees", "Feet at 30°", "panjon ka angle 30 degree", "LO 1.1.1 para 17",
     "feet_angle_deg", low=20, high=40, tolerance=15, unit="°", views=F, detail=INF,
@@ -216,7 +222,7 @@ ESSENTIAL: dict[str, tuple[tuple[str, ...], ...]] = {
     "savdhan": (("heels_together",),),
     "vishram": (("heel_gap_12in",), ("hands_behind_back", "hands_clasped_behind", "hands_behind_front")),
     "aaram_se": (("heel_gap_12in",), ("hands_behind_back", "hands_clasped_behind", "hands_behind_front")),
-    "salute": (("salute_hand_at_eyebrow",), ("salute_upper_arm_level",)),
+    "salute": (("salute_hand_at_eyebrow",), ("salute_upper_arm_level",), ("head_to_front",)),
     "dayne_salute": (("salute_hand_at_eyebrow",), ("salute_upper_arm_level",), ("head_to_right",)),
     "bayne_salute": (("salute_hand_at_eyebrow",), ("salute_upper_arm_level",), ("head_to_left",)),
     "dayne_mudh": (("turn_right",), ("heels_together", "feet_together_side")),
@@ -231,7 +237,7 @@ ESSENTIAL: dict[str, tuple[tuple[str, ...], ...]] = {
 
 RULES: dict[Position, tuple[Rule, ...]] = {
     Position.SAVDHAN: (
-        HEELS_TOGETHER, FEET_30, *KNEES_BRACED, *_arm_at_side("left"), *_arm_at_side("right"),
+        HEELS_TOGETHER, FEET_LEVEL, FEET_30, *KNEES_BRACED, *_arm_at_side("left"), *_arm_at_side("right"),
         *UPRIGHT, SHOULDERS_LEVEL, *NOT_MEASURABLE,
     ),
     Position.VISHRAM: (
@@ -273,7 +279,7 @@ RULES[Position.SALUTE_LEFT] = (*RULES[Position.SALUTE], _head("head_to_left", "H
 RULES[Position.SALUTE] = (*RULES[Position.SALUTE], _head("head_to_front", "Head and eyes to the front", low=-5, high=5))
 
 # Turns and the halt: the movement first (measured in turns.py), then the Savdhan it ends in.
-_FINISH = (HEELS_TOGETHER, *KNEES_BRACED, *_arm_at_side("left"), *_arm_at_side("right"), *UPRIGHT[:2], SHOULDERS_LEVEL)
+_FINISH = (HEELS_TOGETHER, FEET_LEVEL, *KNEES_BRACED, *_arm_at_side("left"), *_arm_at_side("right"), *UPRIGHT[:2], SHOULDERS_LEVEL)
 
 
 # After a turn the front camera sees him side on: a foot not brought in is then left behind in the picture.

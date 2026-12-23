@@ -217,3 +217,63 @@ def test_signal_from_someone_other_than_the_selected_cadet_is_refused(monkeypatc
     assert "not from the selected cadet" in lock.status()
     face["match"] = 0.7
     assert any(signal())
+
+
+class KnownFace:
+    """Stand-in face model: ``emb`` is the face every picture shows (None: no face visible)."""
+
+    available = True
+
+    def __init__(self, emb):
+        self.emb = emb
+
+    def best_face(self, *_args, **_kw):
+        return None if self.emb is None else (np.array(self.emb), 1)
+
+
+def test_someone_taking_his_place_is_neither_learned_nor_judged():
+    face = KnownFace([1.0, 0.0])
+    lock = TargetLock(face)
+    assert lock.enrol_from_photo(IMG)
+    for i in range(20):
+        assert lock.select("front", IMG, [person(200, **TARGET)], i / 10) is not None
+    assert not lock.in_doubt(1.9)
+    face.emb = None  # nobody's face is visible any more, and another man stands in the same place
+    judged = []
+    for i in range(20, 80):
+        chosen = lock.select("front", IMG, [person(200, **OTHER)], i / 10)
+        if chosen is not None and not lock.in_doubt(i / 10):
+            judged.append(i)
+    assert judged == [] and lock.take_wrong() == {"front": 2.0}
+    assert lock.select("front", IMG, [person(200, **OTHER)], 9) is None
+
+
+def test_a_face_that_does_not_match_overrules_the_floor_position():
+    class Floor:
+        is_ready = True
+
+        def matches_geometry(self, _shape):
+            return True
+
+        def transform_points(self, points):
+            return points
+
+    face = KnownFace([1.0, 0.0])
+    lock = TargetLock(face, {"front": Floor(), "side": Floor()})
+    lock.enrol_from_photo(IMG)
+    assert lock.select("front", IMG, [person(200, **TARGET)], 0) is not None
+    face.emb = [0.0, 1.0]
+    assert lock.select("side", IMG, [person(200, **OTHER)], 0.1) is None
+    face.emb = None  # no face to see: the floor position still finds him
+    assert lock.select("front", IMG, [], 0.2) is None
+    lock.views["side"].floor_bad_t = -1e9
+    assert lock.select("side", IMG, [person(200, **TARGET)], 0.3) is not None
+
+
+def test_a_man_of_another_build_is_not_joined_to_the_cadets_recording():
+    from backend.drill.take import main_subject
+
+    frames = {i: [person(200, **TARGET)] for i in range(100)}
+    frames.update({i: [person(490, **OTHER)] for i in range(160, 200)})
+    frames.update({i: [person(420, **TARGET)] for i in range(240, 310)})  # he comes back elsewhere
+    assert sorted(main_subject(frames, 640)) == [*range(100), *range(240, 310)]

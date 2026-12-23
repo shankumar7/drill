@@ -13,10 +13,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import json
+import warnings
+
 import cv2
 import numpy as np
 
 from backend.drill.evaluator import Observation
+from backend.drill.features import facing
 from backend.drill.rules import Position
 from backend.media.audio_sync import align_views
 from backend.pose.estimators import PoseCache, PoseEstimator, poses_for_video
@@ -154,6 +157,29 @@ def _beside_subject(track: dict[int, Pose], subject: dict[int, Pose], frames: di
     return seen >= 3
 
 
+SAME_BODY = 0.45  # pieces of one cadet's track: 0.62 or more on all footage; other builds 0.25-0.5
+
+
+def _another_build(track: dict[int, Pose], subject: dict[int, Pose]) -> bool:
+    """Do the limbs say this is another person? Compared only where both face the camera the
+    same way; nothing to compare is no evidence against him."""
+    from backend.identity import body
+
+    def shapes(tr: dict[int, Pose]) -> dict:
+        seen: dict = {}
+        for pose in list(tr.values())[:: max(1, len(tr) // 60)]:
+            ratios = body.limb_ratios(pose)
+            if np.isfinite(ratios).sum() >= 8:
+                seen.setdefault(facing(pose), []).append(ratios)
+        with np.errstate(all="ignore"), warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # a joint never seen from this side stays NaN
+            return {k: {"ratios": np.nanmedian(np.array(v), axis=0)} for k, v in seen.items() if len(v) >= 5}
+
+    a, b = shapes(track), shapes(subject)
+    alike = [s for k in a.keys() & b.keys() if (s := body.similarity(a[k], b[k])) is not None]
+    return bool(alike) and float(np.mean(alike)) < SAME_BODY
+
+
 def main_subject(frames: dict[int, list[Pose]], width: int = 0) -> dict[int, Pose]:
     """Follow every person with IoU tracking and return the dominant one per frame.
     ``width`` of the pictures, if known: people cut off at their edge are ignored."""
@@ -196,10 +222,26 @@ def main_subject(frames: dict[int, list[Pose]], width: int = 0) -> dict[int, Pos
     for tr in sorted(tracks, key=lambda tr: len(tr) * size(tr), reverse=True):  # the cadet before a smaller passer-by
         if tr is subject or size(tr) < 0.6 * main_size:
             continue
-        if len(tr.keys() & subject.keys()) <= 3 and not _beside_subject(tr, subject, frames):
+        if len(tr.keys() & subject.keys()) <= 3 and not _beside_subject(tr, subject, frames) and not _another_build(tr, subject):
             for index, pose in tr.items():
                 subject.setdefault(index, pose)
     return subject
+
+
+STALL_S = 0.15
+
+
+def stalled_frames(log: Path, fps: float, frames: int) -> set[int]:
+    """Frames of a recording that only repeat a picture because the camera stood still for a
+    moment. Scored as if they were real, they would look like a cadet holding his position."""
+    try:
+        times = [float(line.split(",")[1]) for line in log.read_text(encoding="utf-8").splitlines()[1:]]
+    except (OSError, ValueError, IndexError):
+        return set()  # not recorded by this app, or no log: every frame counts
+    if not times:
+        return set()
+    edges = [-1 / fps, *times, max(frames / fps, times[-1])]
+    return {n for a, b in zip(edges, edges[1:]) if b - a > STALL_S for n in range(int(np.floor(a * fps)) + 1, int(b * fps))}
 
 
 def load_take(path: str | Path, estimator: PoseEstimator, cache: PoseCache | None = None, progress=None) -> Take:
@@ -224,7 +266,9 @@ def load_take(path: str | Path, estimator: PoseEstimator, cache: PoseCache | Non
 
     def run_view(view: str) -> dict:
         report = (lambda i, n, v=view: progress(v, i, n)) if progress else None
-        return main_subject(poses_for_video(videos[view], estimator, cache, progress=report), widths[view])
+        frames = poses_for_video(videos[view], estimator, cache, progress=report)
+        repeats = stalled_frames(path / f"{view}_frames.csv", fps[view], max(frames, default=-1) + 1)
+        return main_subject({i: poses for i, poses in frames.items() if i not in repeats}, widths[view])
 
     # The camera views are independent: decode and estimate them at the same time.
     with ThreadPoolExecutor(max_workers=len(videos), thread_name_prefix="pose-view") as pool:

@@ -46,3 +46,67 @@ def test_the_live_worker_reads_scores_and_reports(tmp_path, monkeypatch, camera)
     assert worker.wait(20000)
     app.processEvents()
     assert not failures and len(frames) >= 3 and len(statuses) >= 3
+
+
+def test_an_answer_from_before_a_camera_dropped_out_is_not_shown(tmp_path, monkeypatch):
+    """The score arrives after the camera went and came back: it belongs to what was seen before."""
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    assert app is not None
+    monkeypatch.setenv("DRILLEVAL_HOME", str(tmp_path))
+    from concurrent.futures import Future
+    from types import SimpleNamespace
+
+    from desktop import workers
+    from desktop.settings import Settings
+    from tests.test_drill_rules import front
+
+    def run(offline: range) -> list:
+        now, answers, shown = [0.0], [], []
+
+        class Sync:
+            def submit(self, fn, *args):
+                done = Future()
+                done.set_result(fn(*args))
+                return done
+
+            def shutdown(self, **_kw):
+                pass
+
+        class Judge(Sync):
+            def submit(self, _fn, *_args):
+                answers.append(Future())
+                return answers[-1]
+
+        source = SimpleNamespace(online=True, close=lambda: None)
+        source.latest = lambda: SimpleNamespace(image=np.zeros((700, 600, 3), np.uint8), timestamp=now[0]) if source.online else None
+        worker = workers.LiveWorker({"front": "0"}, Position.SAVDHAN, 172, Settings(lock_target=False))
+
+        class Tick:
+            step = 0
+
+            def wait(self, *_a):
+                self.step += 1
+                now[0] = self.step / 20
+                source.online = self.step not in offline
+                if self.step == 50:
+                    answers[0].set_result(("the old answer", []))
+                if self.step > 55:
+                    worker.stop()
+
+            def clear(self):
+                pass
+
+            set = clear
+
+        worker._wake = Tick()
+        worker.result.connect(shown.append)
+        monkeypatch.setattr(workers, "time", SimpleNamespace(monotonic=lambda: now[0]))
+        monkeypatch.setattr(workers, "get_estimator", lambda _s: lambda _image: [front()])
+        monkeypatch.setattr(workers, "LiveCameraSource", lambda *_a, **_k: source)
+        monkeypatch.setattr(workers, "ThreadPoolExecutor", lambda **_k: Sync())
+        monkeypatch.setattr(workers, "ProcessPoolExecutor", lambda **_k: Judge())
+        worker.run()
+        return shown
+
+    assert "the old answer" in run(range(0))
+    assert "the old answer" not in run(range(26, 40))

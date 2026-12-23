@@ -16,7 +16,7 @@ from collections import Counter, defaultdict
 import numpy as np
 
 from backend.drill.evaluator import Hold, Observation, PositionResult, RuleResult, evaluate_hold, find_holds
-from backend.drill.features import DEFAULT_HEIGHT_CM
+from backend.drill.features import DEFAULT_HEIGHT_CM, SIDE_LIFT_CM, Facing, facing
 from backend.drill.march import paces_seen
 from backend.drill.rules import RULES, TURN_ANGLES, Position
 from backend.pose.skeleton import Pose
@@ -31,6 +31,13 @@ MIN_HEADING_S = 0.3
 # cadets go from one turn into the next with only a short stop
 MIN_TURN_HOLD_S = 0.4
 LATE_START_S = 0.5
+FEET_LEVEL_CM = 6.5  # from in front or behind; side on, SIDE_LIFT_CM
+# between two stops: this many paces, or this many body heights across the picture, is a march and not a turn
+MARCH_PACES = 5
+MARCH_TRAVEL = 1.0
+# turned this much too far, for this long, before coming back
+OVERTURN_DEG = 35.0
+OVERTURN_S = 0.3
 
 
 def heading(p: Pose) -> int | None:
@@ -82,6 +89,71 @@ def _headings(observations: list[Observation]) -> list[tuple[float, float, int]]
     return [(a, b, h) for a, b, h, n in runs if n >= 4 and b - a >= MIN_HEADING_S]
 
 
+def _yaw(p: Pose, width: float) -> float | None:
+    """Rough direction in degrees, as in heading(), but also in between. ``width``: how wide his
+    shoulders look, in torso lengths, when he faces this camera."""
+    if p.conf("nose") < 0.5 or not p.has("left_shoulder", "right_shoulder", "left_hip", "right_hip"):
+        return None
+    shoulders = p.mid("left_shoulder", "right_shoulder")
+    torso = float(np.linalg.norm(shoulders - p.mid("left_hip", "right_hip")))
+    if torso < 1:
+        return None
+    across = float(np.clip((p.xy("left_shoulder")[0] - p.xy("right_shoulder")[0]) / torso / width, -1, 1))
+    nose = float(p.xy("nose")[0] - shoulders[0]) / torso
+    if abs(nose) < 0.1:
+        return 0.0 if across > 0 else 180.0  # looking straight at the camera, or away from it
+    angle = float(np.degrees(np.arccos(across)))
+    return angle if nose < 0 else 360.0 - angle
+
+
+def overturned(observations: list[Observation], start: float, last: Hold, angle: int) -> float:
+    """Degrees he went past the final direction, and held for a moment, before coming back to it."""
+    worst = 0.0
+    by_view: dict[str, list[Observation]] = defaultdict(list)
+    for o in observations:
+        if start <= o.t <= last.end:
+            by_view[o.view].append(o)
+    for obs in by_view.values():
+        final = _common_heading([o for o in obs if o.t >= last.start])
+        if final not in (0, 180):
+            continue  # side on, the shoulders are too narrow to say how far he went
+        ratios = [abs(o.pose.xy("left_shoulder")[0] - o.pose.xy("right_shoulder")[0]) /
+                  max(float(np.linalg.norm(o.pose.mid("left_shoulder", "right_shoulder") - o.pose.mid("left_hip", "right_hip"))), 1.0)
+                  for o in obs if o.t >= last.start and o.pose.has("left_shoulder", "right_shoulder", "left_hip", "right_hip")]
+        width = float(np.median(ratios))
+        past = [(o.t, (((y - final) * np.sign(angle) + 180) % 360) - 180) for o in obs if (y := _yaw(o.pose, width)) is not None]
+        reached = next((t for t, d in past if abs(d) <= 20), None)
+        if reached is None:
+            continue
+        run: list[tuple[float, float]] = []
+        for t, d in [*((t, d) for t, d in past if t > reached), (float("inf"), 0.0)]:
+            if d >= OVERTURN_DEG and (not run or t - run[-1][0] <= 0.3):
+                run.append((t, d))
+                continue
+            if len(run) >= 4 and run[-1][0] - run[0][0] >= OVERTURN_S:
+                worst = max(worst, float(np.median([d for _, d in run])))
+            run = []
+    return worst
+
+
+def _after_march(observations: list[Observation], holds: list[Hold]) -> list[Observation]:
+    """What he did since he last stopped marching: a turn is not measured across a march."""
+    since = float("-inf")
+    edges = [observations[0].t] + [x for h in holds for x in (h.start, h.end)]
+    for start, end in zip(edges[::2], edges[1::2]):
+        by_view: dict[str, list[Observation]] = defaultdict(list)
+        for o in observations:
+            if start <= o.t <= end:
+                by_view[o.view].append(o)
+        for obs in by_view.values():
+            xs = [o.pose.mid("left_hip", "right_hip")[0] for o in obs if o.pose.has("left_hip", "right_hip")]
+            height = float(np.median([o.pose.height_px for o in obs]))
+            far = bool(xs) and height > 0 and (max(xs) - min(xs)) / height >= MARCH_TRAVEL
+            if far or paces_seen(obs) >= MARCH_PACES:
+                since = end
+    return [o for o in observations if o.t >= since]
+
+
 def turned(observations: list[Observation], last: Hold) -> tuple[int | None, int, str | None]:
     """(angle turned, cameras agreeing, one of their names): the direction he faced first
     against the direction of the final hold. The angle is None when no camera saw both
@@ -106,6 +178,17 @@ def turned(observations: list[Observation], last: Hold) -> tuple[int | None, int
     return value, count, next(v for v, a in angles.items() if a == value)
 
 
+def _foot_up(hold: Hold, height_cm: float) -> bool:
+    """Some camera sees one foot off the ground, or well in front of the other."""
+    lifts: dict[str, list[bool]] = defaultdict(list)
+    for o in hold.observations:
+        p = o.pose
+        if p.height_px > 0 and p.has("left_ankle", "right_ankle"):
+            up = abs(p.xy("left_ankle")[1] - p.xy("right_ankle")[1]) * height_cm / p.height_px
+            lifts[o.view].append(up > (SIDE_LIFT_CM if facing(p) == Facing.PROFILE else FEET_LEVEL_CM))
+    return any(np.mean(u) >= 0.5 for u in lifts.values())
+
+
 def _feet_together(hold: Hold, height_cm: float) -> bool:
     """Every camera that sees his ankles sees them together (not a pause in the pivot)."""
     gaps: dict[str, list[float]] = defaultdict(list)
@@ -113,7 +196,7 @@ def _feet_together(hold: Hold, height_cm: float) -> bool:
         p = o.pose
         if p.height_px > 0 and p.has("left_ankle", "right_ankle"):
             gaps[o.view].append(abs(p.xy("left_ankle")[0] - p.xy("right_ankle")[0]) * height_cm / p.height_px)
-    return bool(gaps) and all(np.median(g) <= FEET_TOGETHER_CM for g in gaps.values())
+    return bool(gaps) and all(np.median(g) <= FEET_TOGETHER_CM for g in gaps.values()) and not _foot_up(hold, height_cm)
 
 
 def _result(position: Position, hold: Hold, height_cm: float, first_checks: list[RuleResult]) -> PositionResult:
@@ -129,15 +212,22 @@ def evaluate_turn(observations: list[Observation], position: Position, height_cm
     if not holds:
         return []
     last = holds[-1]
-    angle, frames, view = turned(observations, last)
-    if angle == 0 and observations[-1].t - last.end > 1.0:
-        angle = None  # he moved after that stance: the turn may be under way
+    if last.duration < MIN_FINAL_HOLD_S and _foot_up(last, height_cm):
+        # a pause with the knee up, before the foot is brought in; then he may stand only for a moment
+        after = [h for h in find_holds(observations, MIN_HEADING_S) if h.start >= last.end - 0.1 and not _foot_up(h, height_cm)]
+        last = after[-1] if after else last
+    since = _after_march(observations, holds)
+    angle, frames, view = turned(since, last)
+    if angle == 0 and (observations[-1].t - last.end > 1.0 or since[0].t > observations[0].t):
+        angle = None  # he moved after that stance, or has just stopped marching: the turn may be under way
     rule = RULES[position][0]
     if angle is None:
         check = RuleResult(rule, "not_evaluable", None, None, None)
     else:
         # -180 and 180 are the same about turn
         value = float(angle)
+        if angle:
+            value += np.sign(angle) * overturned(since, since[0].t, last, angle)
         check = RuleResult(rule, rule.status(value), round(rule.score(value), 1), value, view, frames)
     result = _result(position, last, height_cm, [check])
     made = next((p for p, a in TURN_ANGLES.items() if a == angle), None)
@@ -178,8 +268,10 @@ def marched_s(observations: list[Observation]) -> float:
         paces = paces_seen(obs)
         if paces >= 3:
             best = max(best, stepping_s(obs))
-        if paces >= 5:  # crossing the picture side on, where stepping_s cannot tell the feet apart
-            best = max(best, paces * 0.5)
+        # crossing the picture side on, where stepping_s cannot tell the feet apart
+        side_on = paces_seen([o for o in obs if facing(o.pose) == Facing.PROFILE])
+        if side_on >= 5:
+            best = max(best, side_on * 0.5)
     return best
 
 

@@ -72,6 +72,10 @@ HEAD_TURNED_CM = 5.0
 HEAD_FRONT_CM = 2.5
 # Ankles in correct drills: Savdhan 12-16 cm apart, Vishram 23-41 cm (five men).
 VISHRAM_ANKLES_CM = 19.5
+NARROW_VISHRAM_CM = 16.0  # between the two, hands behind the back tell it is Vishram
+HANDS_AHEAD_CM = 5.0  # both wrists this far in front of the hips, seen side on, are not behind the back
+SWAY_PER_S = 0.1  # body heights a second; a slower shift is too small to tell from a hand-held camera
+MIN_OVERLAP_S = 0.3  # two cameras judge one position together only if they saw it at the same time
 
 
 def compatible(commanded: Position | None, detected: Position | None) -> bool:
@@ -105,6 +109,8 @@ class PositionResult:
         judged = {r.rule.id for r in self.rules if r.score is not None}
         # e.g. hands behind the back: one of the three checks is enough, whichever camera saw it
         spare = {i for group in ESSENTIAL.get(self.position.value, ()) if judged & set(group) for i in set(group) - judged}
+        if "feet_level" not in judged:
+            spare.add("feet_level")  # an extra look at the feet from the front: not seeing it costs nothing
         measurable = [r for r in self.rules if r.status != "not_measurable" and r.rule.id not in spare]
         if not measurable:
             return 0.0
@@ -156,6 +162,14 @@ def _shift(a: Pose, b: Pose) -> np.ndarray | None:
         return None
     ok = (a.keypoints[:, 2] > 0.4) & (b.keypoints[:, 2] > 0.4)
     return np.median(a.keypoints[ok, :2] - b.keypoints[ok, :2], axis=0) if ok.sum() >= 5 else None
+
+
+def _feet_shared(a: Pose, b: Pose, shift: np.ndarray) -> bool:
+    """Did his feet move with the body in the picture? If they stood still he swayed; the camera did not shake."""
+    if not (a.has("left_ankle", "right_ankle") and b.has("left_ankle", "right_ankle")):
+        return False
+    feet = a.mid("left_ankle", "right_ankle") - b.mid("left_ankle", "right_ankle")
+    return bool(np.linalg.norm(feet - shift) <= 0.5 * np.linalg.norm(shift))
 
 
 def _motion(a: Pose, b: Pose, shift: np.ndarray | None = None) -> float:
@@ -254,7 +268,9 @@ def find_holds(
                 lasted = max(times[last] - times[first], 0.5)
                 if drift is not None and np.hypot(*drift) / lasted / a.pose.height_px <= still_per_s / 2:
                     shake = _shift(smoothed[i], smoothed[j])
-                    rate = _motion(smoothed[i], smoothed[j], shake) / (obs[j].t - a.t)
+                    speed = 0.0 if shake is None else float(np.hypot(*shake)) / (obs[j].t - a.t) / a.pose.height_px
+                    if shake is not None and (speed <= SWAY_PER_S or _feet_shared(smoothed[i], smoothed[j], shake)):
+                        rate = _motion(smoothed[i], smoothed[j], shake) / (obs[j].t - a.t)
             for k in range(int(a.t / bin_s), int(obs[j].t / bin_s) + 1):
                 bins[k].append(rate)
     if not bins:
@@ -271,9 +287,26 @@ def find_holds(
         if run:
             start, end = run[0] * bin_s, (run[-1] + 1) * bin_s
             if end - start >= min_hold_s:
-                holds.append(Hold(start, end, [o for o in observations if start <= o.t <= end]))
+                holds.append(_seen_together(start, end, [o for o in observations if start <= o.t <= end]))
         run = [k] if k is not None else []
-    return holds
+    return [h for h in holds if h.duration >= min_hold_s]
+
+
+def _seen_together(start: float, end: float, observations: list[Observation]) -> Hold:
+    """The hold, without cameras that did not see him at the same time as the one that saw most:
+    two glimpses of different moments must not add up to one complete position."""
+    spans: dict[str, list[float]] = defaultdict(list)
+    for o in observations:
+        spans[o.view].append(o.t)
+    if len(spans) < 2:
+        return Hold(start, end, observations)
+    main = max(spans.values(), key=lambda t: max(t) - min(t))
+    lo, hi = min(main), max(main)
+    kept = {v for v, t in spans.items() if t is main or min(max(t), hi) - max(min(t), lo) >= MIN_OVERLAP_S}
+    if len(kept) == len(spans):
+        return Hold(start, end, observations)
+    observations = [o for o in observations if o.view in kept]
+    return Hold(max(start, min(o.t for o in observations)), min(end, max(o.t for o in observations)), observations)
 
 
 # ------------------------------------------------------------------ recognition
@@ -327,6 +360,11 @@ def recognise(values) -> Position | None:
             return Position.SALUTE
     behind = _median_any(values, "wrists_behind_hip_cm")
     gap = _median_any(values, "ankle_gap_cm")
+    if gap is not None and NARROW_VISHRAM_CM < gap <= VISHRAM_ANKLES_CM:
+        clasped = _median_any(values, "hands_clasped_behind_cm")
+        drawn_in = _median_any(values, "hands_behind_front_cm")
+        if (behind is not None and behind >= 7) or (clasped is not None and clasped <= 22) or (drawn_in is not None and drawn_in >= 5):
+            return Position.VISHRAM  # his feet are too close, but his hands are behind his back
     if gap is not None:
         return Position.VISHRAM if gap > VISHRAM_ANKLES_CM else Position.SAVDHAN
     # From the side alone, hands clearly behind mean Vishram; hands not seen behind prove nothing.
@@ -340,19 +378,39 @@ def _head_turn(observations: list[Observation], start: float, end: float, hold_s
     face straight ahead; the turn is plain while the arm is still rising.
     """
     by_view: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    hanging: dict[str, set[float]] = defaultdict(set)
+    square: dict[str, list[float]] = defaultdict(list)
     for o in observations:
-        if start <= o.t <= end and (v := compute(o.pose).get("head_turn_right_cm")) is not None:
+        if not start <= o.t <= end:
+            continue
+        f = compute(o.pose)
+        if (v := f.get("head_turn_right_cm")) is not None:
             by_view[o.view].append((o.t, v))
+            p = o.pose
+            square[o.view].append(abs(p.xy("left_shoulder")[0] - p.xy("right_shoulder")[0]) / max(p.height_px, 1.0))
+            if f.get("right_wrist_above_shoulder_cm", 0.0) < -30:
+                hanging[o.view].add(o.t)
     if not by_view:
         return None, False
-    best, rise = None, False
-    for pairs in by_view.values():
-        rise = rise or sum(t < hold_start for t, _ in pairs) >= 4
+    found = []  # (how squarely this camera sees him, strongest turn, was the arm seen going up)
+    for view, pairs in by_view.items():
+        best = None
+        # A glance that was over before the salute began does not count: he looked to the front
+        # again, for a moment, with the hand still at his side.
+        for t, _ in reversed(pairs):
+            near = [(u, v) for u, v in pairs if t - 0.25 <= u <= t]
+            if t < hold_start and len(near) >= 4 and all(abs(v) <= HEAD_FRONT_CM and u in hanging[view] for u, v in near):
+                pairs = [(u, v) for u, v in pairs if u >= t - 0.25]
+                break
+        rise = sum(t < hold_start for t, _ in pairs) >= 4
         for t, _ in pairs:
             near = [v for u, v in pairs if abs(u - t) <= 0.1]
             if len(near) >= 3 and (best is None or abs(np.median(near)) > abs(best)):
                 best = float(np.median(near))
-    return best, rise
+        if best is not None:
+            found.append((float(np.median(square[view])), best, rise))
+    # a camera that sees him at an angle shows the nose off to one side all the time
+    return max(found, key=lambda f: f[0])[1:] if found else (None, False)
 
 
 # ------------------------------------------------------------------- evaluation
@@ -363,7 +421,12 @@ def evaluate_hold(
 ) -> PositionResult:
     values = values if values is not None else _medians(hold.observations, height_cm)
     results = []
+    ahead = _median_any(values, "wrists_ahead_of_hip_cm")
     for rule in RULES[position]:
+        if rule.feature == "hands_behind_front_cm" and ahead is not None and ahead >= HANDS_AHEAD_CM:
+            # from the front, hands held in front of him look just like hands behind his back
+            results.append(RuleResult(rule, "not_evaluable", None, None, None))
+            continue
         if rule.feature in ("turn_deg", "march_s", "still_s"):
             continue  # measured over the whole movement, by turns.py
         if not rule.measurable:

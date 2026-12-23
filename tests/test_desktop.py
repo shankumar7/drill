@@ -365,3 +365,26 @@ def test_missing_pdf_destination_is_an_error(app, tmp_path):
     from desktop.report import write_pdf
     with pytest.raises(OSError):
         write_pdf(tmp_path / "missing" / "report.pdf", "<p>Test</p>")
+
+
+def test_a_report_carries_the_name_of_the_cadet_who_was_judged(app, tmp_path, monkeypatch):
+    from backend.drill.evaluator import evaluate
+    from backend.drill.rules import Position
+    from backend.store.db import Store
+    from desktop.pages import evaluate as page_module
+    from desktop.settings import Settings
+    from tests.test_drill_rules import front, hold, profile
+
+    store = Store(":memory:")
+    judged, other = store.add_cadet("Alpha"), store.add_cadet("Beta")
+    page = page_module.EvaluatePage(store, Settings(coach_ai=False))
+    page.refresh_cadets()
+    page.cadet_box.setCurrentIndex(page.cadet_box.findData(judged))
+    page._live_cadet = judged
+    page._show_result(evaluate(hold(front(), profile()), Position.SAVDHAN)[0])
+    page.cadet_box.setCurrentIndex(page.cadet_box.findData(other))
+    written = []
+    monkeypatch.setattr(page_module, "write_pdf", lambda _path, text: written.append(text))
+    page.export_pdf_to(tmp_path / "report.pdf")
+    assert "Alpha" in written[0] and "Beta" not in written[0]
+    store.close()

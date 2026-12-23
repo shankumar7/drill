@@ -154,3 +154,26 @@ def test_a_camera_stall_longer_than_a_second_still_rejects_the_take(monkeypatch,
     stall = set(range(30, 30 + 45))  # ~1.5 s without a picture
     with pytest.raises(OSError, match="incomplete"):
         _record_with(monkeypatch, tmp_path, _FlakyCamera(fail_at=stall), seconds=4.0)
+
+
+def test_a_gap_is_filled_with_the_picture_before_it(monkeypatch):
+    """Never with one that had not happened yet: the cadet would seem to hold it all along."""
+    import threading
+    from unittest.mock import Mock
+
+    import numpy as np
+
+    from backend.media import recorder
+
+    camera = recorder._CameraThread.__new__(recorder._CameraThread)
+    pictures = [np.full((10, 10, 3), i, np.uint8) for i in (1, 2)]
+    camera.is_file, camera.rotation, camera.mirror, camera.t0, camera.fps = False, 0, False, 0.0, 30
+    camera.stats = recorder.CameraStats("front", "fake", 10, 10)
+    camera.lock, camera.log, camera.writer, camera.damage, camera.latest = threading.Lock(), Mock(), Mock(), False, None
+    camera.stop_event, camera.cap = Mock(), Mock()
+    camera.stop_event.is_set.side_effect = [False, False, True]
+    camera.cap.read.side_effect = [(True, p) for p in pictures]
+    monkeypatch.setattr(recorder.time, "monotonic", Mock(side_effect=[0.0, 0.9]))
+    camera._capture()
+    written = [int(call.args[0][0, 0, 0]) for call in camera.writer.write.call_args_list]
+    assert written == [1] * 27 + [2]

@@ -247,6 +247,9 @@ class EvaluatePage(QWidget):
                 self.badge.clear(tr('Watching for {0}…', tr(POSITION_TITLES[self._position()])))
             return
         self.result = best
+        # whose result this is, and what the cameras showed: the page may move on before it is exported
+        self.result_cadet = getattr(self, "_live_cadet", self.cadet_box.currentData())
+        self.result_frames = dict(self.last_frames)
         commanded = self._position()
         detected = best.detected
         note = ""
@@ -469,7 +472,7 @@ class EvaluatePage(QWidget):
     def _export_pdf(self) -> None:
         if self.result is None:
             return
-        cadet = self.store.cadet(self.cadet_box.currentData()) if self.cadet_box.currentData() else None
+        cadet = self.store.cadet(self.result_cadet) if self.result_cadet else None
         default = f"{(cadet.name if cadet else 'cadet').replace(' ', '_')}_{self.result.position.value}.pdf"
         path, _ = QFileDialog.getSaveFileName(self, tr('Export report'), default, "PDF (*.pdf)")
         if not path:
@@ -477,12 +480,12 @@ class EvaluatePage(QWidget):
         self.export_pdf_to(Path(path))
 
     def export_pdf_to(self, path: Path) -> None:
-        cadet = self.store.cadet(self.cadet_box.currentData()) if self.cadet_box.currentData() else None
+        cadet = self.store.cadet(self.result_cadet) if self.result_cadet else None
         html_text = build_html(
             cadet=cadet.name if cadet else "—", unit=(cadet.unit if cadet and cadet.unit else self.settings.unit) or "—",
             instructor=self.settings.instructor or "—", position=tr(self.result.title), score=self.result.score,
             verdict=self.result.verdict, detected=tr(POSITION_TITLES[self.result.detected]) if self.result.detected else "—",
-            source=tr('live cameras'), rules=rule_rows(self.result), snapshots=dict(self.last_frames),
+            source=tr('live cameras'), rules=rule_rows(self.result), snapshots=self.result_frames,
             coaching=coaching_html(self.coaching) if self.coaching is not None else "",
         )  # fmt: skip
         try:

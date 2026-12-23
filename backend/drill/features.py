@@ -82,6 +82,10 @@ def profile_foot_ratio(poses: list[Pose], min_samples: int = 10) -> float | None
     return float(np.clip(np.median(ratios), 0.09, 0.17))
 
 
+# Seen side on, the far foot stands up to 7 cm higher in the picture; more than this and a foot is off the ground.
+SIDE_LIFT_CM = 13.0
+
+
 def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM, foot_ratio: float | None = None) -> dict[str, float]:
     """All features measurable from this pose. Missing joints -> feature absent."""
     f: dict[str, float] = {}
@@ -110,6 +114,7 @@ def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM, foot_ratio: float | N
     if view in (Facing.FRONT, Facing.BACK):
         if p.has("left_ankle", "right_ankle"):
             f["ankle_gap_cm"] = abs(p.xy("left_ankle")[0] - p.xy("right_ankle")[0]) * cm
+            f["feet_level_cm"] = abs(p.xy("left_ankle")[1] - p.xy("right_ankle")[1]) * cm
         if p.has("left_heel", "right_heel"):
             f["heel_gap_cm"] = abs(p.xy("left_heel")[0] - p.xy("right_heel")[0]) * cm
         elif p.schema == "coco17" and "ankle_gap_cm" in f:  # a model without heel points: ankles are the next best
@@ -147,7 +152,9 @@ def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM, foot_ratio: float | N
 
     if view == Facing.PROFILE:
         if p.has("left_ankle", "right_ankle"):
-            f["feet_apart_side_cm"] = abs(p.xy("left_ankle")[0] - p.xy("right_ankle")[0]) * cm
+            across, up = np.abs(p.xy("left_ankle") - p.xy("right_ankle")) * cm
+            # a foot in the air is not brought in either
+            f["feet_apart_side_cm"] = max(across, 2 * up if up > SIDE_LIFT_CM else 0.0)
         side = "left" if p.conf("left_hip") >= p.conf("right_hip") else "right"
         s, h, a = f"{side}_shoulder", f"{side}_hip", f"{side}_ankle"
         if p.has(s, h):
@@ -164,6 +171,7 @@ def compute(p: Pose, height_cm: float = DEFAULT_HEIGHT_CM, foot_ratio: float | N
             if facing_dir:
                 behind = [(p.xy(h)[0] - p.xy(w)[0]) * facing_dir * cm for w in ("left_wrist", "right_wrist")]
                 f["wrists_behind_hip_cm"] = float(min(behind))
+                f["wrists_ahead_of_hip_cm"] = -float(max(behind))  # above 0: both hands are in front of him
 
     # Head turned away from where the body faces, towards the cadet's right (+) or left (-).
     # From the order of the shoulders, so it is right from in front and from behind.

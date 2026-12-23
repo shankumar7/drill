@@ -63,6 +63,12 @@ class _View:
     anchor_t: float = -1e9  # identity last established here by face or enrolment
     fix: tuple[float, np.ndarray] | None = None  # (time, floor x,y cm) as this camera sees him
     shape: tuple | None = None  # size of this camera's pictures
+    last_sig: dict | None = None  # body in the previous picture: a sudden change means another person
+    trusted: bool = False  # followed without a break or a mix-up since his face was last recognised
+    doubt_t: float | None = None  # since when this may be somebody else
+    floor_face_t: float = -1e9  # last look at the face of the person standing on his spot
+    floor_ok_t: float = -1e9  # since when the floor position alone has been believed
+    floor_bad_t: float = -1e9  # the person on his spot turned out to be somebody else
 
 
 class TargetLock:
@@ -81,6 +87,7 @@ class TargetLock:
         self._enrol_view: str | None = None
         self._enrol_samples = 0
         self.views: dict[str, _View] = {}
+        self._wrong: dict[str, float] = {}  # camera -> from when on it followed somebody else
         # camera -> calibrated GroundPlaneMapper; positions only help when two or more share a floor
         self.floors = {k: m for k, m in (floors or {}).items() if m.is_ready}
         if len(self.floors) < 2:
@@ -130,7 +137,7 @@ class TargetLock:
             self.face_gallery, self.body_gallery = [], []
             self.enrolled = False
             self._enrol_view, self._enrol_samples = None, 0
-            self.views = {}
+            self.views, self._wrong = {}, {}
             self._signalled = self._refused = False
             if self.signal is not None:
                 self.signal = HandSignal()
@@ -164,6 +171,38 @@ class TargetLock:
             return "waiting for the cadet"
         modes = [v.mode for v in list(self.views.values())]
         return "target locked" if any(m != "searching" for m in modes) else "searching for the cadet"
+
+    def in_doubt(self, t: float) -> bool:
+        """Some camera may be following somebody else right now: nothing should be judged until it is settled."""
+        with self._mutex:
+            return any(v.doubt_t is not None and v.last_bbox is not None and t - v.last_t < REACQUIRE_GAP_S for v in self.views.values())
+
+    def take_wrong(self) -> dict[str, float]:
+        """Cameras found to have followed somebody else, and since when: what they saw from then on is not his."""
+        with self._mutex:
+            wrong, self._wrong = self._wrong, {}
+            return wrong
+
+    def _drop(self, view: str, st: _View, since: float | None) -> None:
+        if since is not None:
+            self._wrong[view] = min(since, self._wrong.get(view, since))
+        st.last_bbox, st.mode, st.doubts, st.doubt_t = None, "searching", 0, None
+        st.last_sig, st.trusted = None, False
+        st.anchor_t, st.fix = -1e9, None
+
+    def _watch(self, st: _View, pose: Pose, alone: bool, t: float) -> dict:
+        """His body signature; stops trusting the last face match when somebody may have taken his place."""
+        sig = body.signature(pose)
+        if not alone or t - st.last_t > 0.3:
+            st.trusted = False
+        if st.last_sig is not None and t - st.last_t <= 0.3:
+            same = body.similarity(sig, st.last_sig)
+            if same is not None and same < BODY_KEEP:  # a turning man changes little from one picture to the next
+                st.trusted = False
+                st.doubt_t = t if st.doubt_t is None else st.doubt_t
+        if np.isfinite(sig["ratios"]).sum() >= 8:
+            st.last_sig = sig
+        return sig
 
     def camera_mode(self, view: str) -> str:
         """For the camera tile: how this camera has the cadet (face / body / position), or searching."""
@@ -246,8 +285,7 @@ class TargetLock:
             st.shape = image.shape
             cands = [p for p in _dedupe(poses) if not cut_off(p, image.shape[1])]
             if st.last_bbox is not None and t - st.last_t >= REACQUIRE_GAP_S:
-                st.last_bbox, st.mode = None, "searching"
-                st.anchor_t, st.fix = -1e9, None
+                self._drop(view, st, st.doubt_t)
             if not cands:
                 return None
             tracked = None
@@ -271,33 +309,52 @@ class TargetLock:
                     self._report_position(view, st, chosen, t)
                 return chosen
             expected = self._expected_xy(view, t)
-            if expected is not None and t - st.face_t >= VERIFY_S:
+            if expected is not None and t - st.face_t >= VERIFY_S and t - st.floor_bad_t >= VERIFY_S:
                 pose, settled = self._by_floor(view, cands, expected)
+                if pose is not None and (pose is not tracked or t - st.floor_face_t >= VERIFY_S):
+                    st.floor_face_t = t
+                    sim, _ = self._face_sim(pose, image)
+                    if sim is not None and sim < FACE_KEEP:  # somebody else stands there: the calibration may be off
+                        st.floor_bad_t = t
+                        self._drop(view, st, st.floor_ok_t if tracked is pose and st.mode == "floor" else None)
+                        return None
+                    if sim is not None and sim >= FACE_ACCEPT:
+                        st.face_t = st.anchor_t = t
                 if pose is not None:
+                    if st.mode != "floor" or pose is not tracked:
+                        st.floor_ok_t = t
+                        st.last_sig = None
+                    sig = self._watch(st, pose, len(cands) == 1, t)
                     st.last_bbox, st.last_t, st.verified_t, st.mode = pose.bbox.copy(), t, t, "floor"
-                    if len(cands) == 1 and t - st.learned_t > 0.5:
+                    if len(cands) == 1 and st.doubt_t is None and t - st.learned_t > 0.5:
                         st.learned_t = t
-                        self._learn(view, None, body.signature(pose))
+                        self._learn(view, None, sig)
+                    st.doubt_t, st.doubts = None, 0  # where he stands settles it
                     return pose
                 if settled:
                     st.last_bbox, st.mode = None, "searching"
                     return None
             if tracked is not None:
+                alone = all(c is tracked or _iou(c.bbox, tracked.bbox) == 0 for c in cands)
+                sig = self._watch(st, tracked, alone, t)
                 if t - st.verified_t >= VERIFY_S:
                     verdict = self._verify(view, image, tracked, st, t)
                     if verdict is False:
-                        tracked, st.last_bbox, st.mode, st.doubts = None, None, "searching", 0
-                        st.anchor_t, st.fix = -1e9, None
+                        self._drop(view, st, t if st.doubt_t is None else st.doubt_t)
+                        tracked = None
                 if tracked is not None:
                     st.last_bbox, st.last_t = tracked.bbox.copy(), t
-                    sure = t - st.face_t < LEARN_AFTER_FACE_S or self._backed(view, t)
-                    alone = all(c is tracked or _iou(c.bbox, tracked.bbox) == 0 for c in cands)
-                    if alone and sure and t - st.learned_t > 0.5:
+                    # his face vouches for later pictures only while nobody can have taken his place
+                    sure = (st.trusted and t - st.face_t < LEARN_AFTER_FACE_S) or self._backed(view, t)
+                    if alone and sure and st.doubt_t is None and t - st.learned_t > 0.5:
                         st.learned_t = t
-                        self._learn(view, None, body.signature(tracked))
+                        self._learn(view, None, sig)
                     if st.mode == "floor":
                         st.mode = "position"
-                    self._report_position(view, st, tracked, t)
+                    if st.doubt_t is None:
+                        self._report_position(view, st, tracked, t)
+                    else:
+                        st.fix = None
                     return tracked
             if t < st.next_search:
                 return None
@@ -313,14 +370,19 @@ class TargetLock:
         if sim is not None:
             if sim < FACE_KEEP:
                 return False
-            st.verified_t, st.mode, st.doubts = t, "face", 0
+            st.verified_t, st.mode, st.doubts, st.doubt_t = t, "face", 0, None
             if sim >= FACE_ACCEPT:
                 st.face_t = st.anchor_t = t
+                st.trusted = True
             if sim >= FACE_ADD:
                 self._learn(view, emb, sig)
             return True
         bsim = self._body_sim(sig, view)
-        st.doubts = st.doubts + 1 if bsim is not None and bsim < BODY_KEEP else 0
+        if bsim is not None and bsim < BODY_KEEP:
+            st.doubts += 1
+            st.doubt_t = t if st.doubt_t is None else st.doubt_t
+        else:
+            st.doubts, st.doubt_t = 0, None
         if st.doubts >= BODY_DOUBTS:
             return False
         st.verified_t = t - VERIFY_S * 0.5  # no face: check again soon, but do not stall
@@ -349,7 +411,9 @@ class TargetLock:
         st.last_bbox, st.last_t, st.verified_t, st.mode = pose.bbox.copy(), t, t, kind
         if kind != "face":
             st.anchor_t = -1e9  # found by body only: not sure enough to tell other cameras where he is
+        st.last_sig, st.doubts, st.doubt_t = sig, 0, None
         if kind == "face":
+            st.trusted = True
             st.face_t = st.anchor_t = t
             if score - 1.0 >= FACE_ADD:
                 self._learn(view, emb, sig)
